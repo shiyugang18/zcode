@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 import UIKit
 import ZCodeRemoteCore
@@ -48,10 +49,10 @@ struct QRScannerView: UIViewControllerRepresentable {
     }
 }
 
-/// 扫码连接电脑：对着桌面端 ZCode「远程控制」里的二维码扫一下即可。
-/// 也支持手动粘贴链接（桌面端二维码旁边通常有“复制链接”）。
+/// 连接电脑：对着桌面端 ZCode「远程控制」里的二维码扫一下即可。
+/// 不方便用摄像头对准时，也可以从相册里选一张带二维码的截图；还能手动粘贴链接。
 struct QRScannerScreen: View {
-    /// 扫到合法的远控链接后回调，页面随即自行关闭。
+    /// 拿到合法的远控链接后回调，页面随即自行关闭。
     let onLink: (URL) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -60,6 +61,8 @@ struct QRScannerScreen: View {
     @State private var statusMessage: String?
     @State private var manualLink = ""
     @State private var showManualEntry = false
+    @State private var selectedPhoto: PhotosPickerItem?
+    @State private var isDecodingPhoto = false
 
     var body: some View {
         NavigationStack {
@@ -67,7 +70,7 @@ struct QRScannerScreen: View {
                 QRScannerView(
                     control: scannerControl,
                     onCode: handleCode,
-                    onError: { message in cameraError = message }
+                    onError: { cameraError = $0 }
                 )
                 .ignoresSafeArea()
 
@@ -83,24 +86,23 @@ struct QRScannerScreen: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(tr("取消", "Cancel")) { dismiss() }
                 }
-                ToolbarItem(placement: .primaryAction) {
-                    Button(showManualEntry ? tr("收起", "Hide") : tr("手动输入", "Enter Link")) {
-                        withAnimation { showManualEntry.toggle() }
-                    }
-                }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 bottomPanel
             }
+            // 相机不可用时先不关页面：下面的“从相册导入”“手动输入”不依赖相机
             .alert(tr("无法使用相机", "Camera Unavailable"), isPresented: isCameraErrorPresented) {
                 Button(tr("打开设置", "Open Settings")) {
                     if let url = URL(string: UIApplication.openSettingsURLString) {
                         UIApplication.shared.open(url)
                     }
                 }
-                Button(tr("取消", "Cancel"), role: .cancel) { dismiss() }
+                Button(tr("稍后再说", "Later"), role: .cancel) {}
             } message: {
                 Text(cameraError ?? "")
+            }
+            .onChange(of: selectedPhoto) { item in
+                importPhoto(item)
             }
         }
     }
@@ -118,6 +120,25 @@ struct QRScannerScreen: View {
                     .font(.footnote)
                     .foregroundStyle(.orange)
                     .multilineTextAlignment(.center)
+            }
+
+            HStack(spacing: 12) {
+                Button {
+                    withAnimation { showManualEntry.toggle() }
+                } label: {
+                    Label(tr("手动输入", "Enter Link"), systemImage: "keyboard")
+                }
+                .buttonStyle(.bordered)
+
+                PhotosPicker(selection: $selectedPhoto, matching: .images) {
+                    Label(tr("从相册导入", "Import from Photos"), systemImage: "photo.on.rectangle")
+                }
+                .buttonStyle(.bordered)
+                .disabled(isDecodingPhoto)
+            }
+
+            if isDecodingPhoto {
+                ProgressView()
             }
 
             if showManualEntry {
@@ -160,6 +181,24 @@ struct QRScannerScreen: View {
             // 稍等片刻再继续扫，避免同一个码被连续识别
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
                 scannerControl.resume()
+            }
+        }
+    }
+
+    /// 相册里的截图：识别到合法的远控链接就连接，识别不到就提示换一张。
+    private func importPhoto(_ item: PhotosPickerItem?) {
+        guard let item else { return }
+        isDecodingPhoto = true
+        Task { @MainActor in
+            let code = await QRDecoder.decode(item)
+            isDecodingPhoto = false
+            selectedPhoto = nil      // 清掉选择，同一张图下次还能重新选
+            if let code {
+                handleCode(code)
+            } else {
+                Haptics.error()
+                statusMessage = tr("这张照片里没有识别到二维码，换一张试试。",
+                                   "No QR code was found in that photo. Try another one.")
             }
         }
     }

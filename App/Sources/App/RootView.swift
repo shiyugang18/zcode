@@ -10,16 +10,26 @@ struct RootView: View {
 
     @State private var isScannerPresented = false
 
+    private var isShowingFailure: Bool {
+        if case .failed = web.phase {
+            return true
+        }
+        return false
+    }
+
     var body: some View {
         ZStack {
             Color(uiColor: .systemBackground).ignoresSafeArea()
 
             VStack(spacing: 0) {
-                MainToolbar(
-                    web: web,
-                    onScan: { isScannerPresented = true },
-                    onSettings: { web.sheet = .settings }
-                )
+                if !settings.isToolbarHidden {
+                    MainToolbar(
+                        web: web,
+                        settings: settings,
+                        onScan: { isScannerPresented = true },
+                        onSettings: { web.sheet = .settings }
+                    )
+                }
                 if case .failed(let message) = web.phase {
                     FailureView(
                         message: message,
@@ -46,6 +56,18 @@ struct RootView: View {
                 ToastView(text: toast)
                     .padding(.bottom, 16)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        // 全屏模式：工具栏隐藏后，右侧边缘留一个淡色悬浮按钮
+        .overlay(alignment: .trailing) {
+            if settings.isToolbarHidden, !isShowingFailure {
+                VStack(spacing: 0) {
+                    // 固定高度的间隔：用弹性 Spacer 的话两个 Spacer 会平分空间，按钮就跑到正中去了
+                    Spacer().frame(height: 140)
+                    FloatingControls(web: web, settings: settings, onScan: { isScannerPresented = true })
+                    Spacer(minLength: 0)
+                }
+                .padding(.trailing, 2)
             }
         }
         // 应用锁盖在最上层；上锁时顺手收起已弹出的 sheet / 扫码页

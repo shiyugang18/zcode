@@ -3,6 +3,7 @@ import SwiftUI
 /// 顶部常驻工具栏：当前设备名 + 刷新 / 扫码 / 更多。
 struct MainToolbar: View {
     @ObservedObject var web: RemoteWebModel
+    @ObservedObject var settings: AppSettings
     let onScan: () -> Void
     let onSettings: () -> Void
 
@@ -89,6 +90,9 @@ struct MainToolbar: View {
             Label(tr("分享链接", "Share Link"), systemImage: "square.and.arrow.up")
         }
         Divider()
+        Toggle(isOn: $settings.isToolbarHidden) {
+            Label(tr("全屏模式", "Full Screen"), systemImage: "arrow.up.left.and.arrow.down.right")
+        }
         Button(action: onSettings) {
             Label(tr("设置", "Settings"), systemImage: "gearshape")
         }

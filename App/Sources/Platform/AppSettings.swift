@@ -6,6 +6,7 @@ final class AppSettings: ObservableObject {
     private enum Keys {
         static let biometricLockEnabled = "biometricLockEnabled"
         static let keepScreenOn = "keepScreenOn"
+        static let isToolbarHidden = "isToolbarHidden"
         static let lastRemoteURL = "lastRemoteURL"
         static let lastThemeWasDark = "lastThemeWasDark"
     }
@@ -21,6 +22,11 @@ final class AppSettings: ObservableObject {
             defaults.set(keepScreenOn, forKey: Keys.keepScreenOn)
             UIApplication.shared.isIdleTimerDisabled = keepScreenOn
         }
+    }
+
+    /// 全屏模式：隐藏原生工具栏，只留一个淡色的悬浮按钮，把屏幕尽量让给工作区。
+    @Published var isToolbarHidden: Bool {
+        didSet { defaults.set(isToolbarHidden, forKey: Keys.isToolbarHidden) }
     }
 
     /// 上次打开的远控页面（设备链接或设备列表页）；OAuth 回调这类一次性地址不会被记进来。
@@ -45,6 +51,7 @@ final class AppSettings: ObservableObject {
         self.defaults = defaults
         biometricLockEnabled = defaults.bool(forKey: Keys.biometricLockEnabled)
         keepScreenOn = defaults.bool(forKey: Keys.keepScreenOn)
+        isToolbarHidden = defaults.bool(forKey: Keys.isToolbarHidden)
         UIApplication.shared.isIdleTimerDisabled = keepScreenOn
     }
 }
