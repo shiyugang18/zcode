@@ -22,9 +22,13 @@ final class RemoteLinkTests: XCTestCase {
         XCTAssertEqual(RemoteLink.normalize("https://zcode.z.ai/remote/v4"), RemoteLink.baseURL)
     }
 
-    func testNormalizeTrimsWhitespaceAndKeepsTrailingSlash() throws {
+    func testNormalizeTrimsWhitespaceAndAcceptsTrailingSlash() throws {
         let result = try XCTUnwrap(RemoteLink.normalize("  https://zcode.z.ai/remote/v4/?sid=d_X \n"))
-        XCTAssertEqual(result.path, "/remote/v4/")
+        // 注意 URL.path 会去掉末尾斜杠，所以用 absoluteString 断言；只比较前缀，不赌斜杠是否被保留
+        XCTAssertTrue(result.absoluteString.hasPrefix("https://zcode.z.ai/remote/v4/?sid=d_X"),
+                      "actual: \(result.absoluteString)")
+        XCTAssertTrue(RemoteLink.isRemotePage(result))
+        XCTAssertEqual(RemoteLink.DeviceLink(url: result)?.sid, "d_X")
     }
 
     func testNormalizeParsesJSONWrappedLink() {
