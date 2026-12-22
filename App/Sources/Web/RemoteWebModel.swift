@@ -53,6 +53,11 @@ final class RemoteWebModel: NSObject, ObservableObject {
     private var hasCommittedContent = false
     private var toastDismissal: DispatchWorkItem?
 
+    /// 原生壳这一侧的事件记录（最近 80 条），给设置里的“诊断信息”用。
+    /// 故意不是 @Published：只在打开面板时读一次，不让每次导航都触发界面刷新。
+    private(set) var diagnosticLog: [String] = []
+    private var lastLoggedAddress: String?
+
     /// 当前链接里的设备名（桌面端二维码的 `name` 参数）
     var deviceName: String? { RemoteLink.displayName(of: currentURL) }
 
@@ -102,6 +107,7 @@ final class RemoteWebModel: NSObject, ObservableObject {
         ]
 
         DownloadStore.purge()
+        log("启动 ZCode Remote \(AppVersion.display)，\(ProcessInfo.processInfo.operatingSystemVersionString)")
         openInitial()
     }
 
@@ -114,6 +120,7 @@ final class RemoteWebModel: NSObject, ObservableObject {
     func open(_ url: URL) {
         hasCommittedContent = false
         phase = .loading
+        log("打开 \(Diagnostics.describe(url))")
         webView.load(URLRequest(url: url))
     }
 
@@ -144,8 +151,10 @@ final class RemoteWebModel: NSObject, ObservableObject {
     func openExternal(_ url: URL) {
         let scheme = url.scheme?.lowercased()
         if scheme == "http" || scheme == "https" {
+            log("外链用应用内浏览器打开 \(Diagnostics.describe(url))")
             sheet = .safari(url)
         } else {
+            log("外链交给系统 \(scheme ?? "?")://…")
             UIApplication.shared.open(url)
         }
     }
@@ -201,7 +210,9 @@ final class RemoteWebModel: NSObject, ObservableObject {
 
     private func applyTheme(preference: String?) {
         let systemIsDark = webView.traitCollection.userInterfaceStyle == .dark
-        applyTheme(dark: PageTheme.isDark(preference: preference, systemIsDark: systemIsDark))
+        let dark = PageTheme.isDark(preference: preference, systemIsDark: systemIsDark)
+        log("主题 → \(dark ? "深色" : "浅色")（页面设置 \(preference ?? "缺省")）")
+        applyTheme(dark: dark)
     }
 
     private func applyTheme(dark: Bool) {
@@ -221,6 +232,12 @@ final class RemoteWebModel: NSObject, ObservableObject {
     private func currentURLDidChange(to url: URL?) {
         currentURL = url
         refreshBackButtonState()
+        // 登录链路上每一次跳转都会经过这里，排查登录问题全靠这几行
+        let address = Diagnostics.describe(url)
+        if address != lastLoggedAddress {
+            lastLoggedAddress = address
+            log("地址 → \(address)")
+        }
         if let url {
             remember(url)
         }
@@ -265,6 +282,7 @@ final class RemoteWebModel: NSObject, ObservableObject {
             }
             return
         }
+        log("加载失败 \(nsError.domain) \(nsError.code)：\(Diagnostics.describe(webView.url))")
         if hasCommittedContent {
             // 页面还在，只是这次跳转失败：打个提示即可
             phase = .ready
@@ -276,18 +294,44 @@ final class RemoteWebModel: NSObject, ObservableObject {
 
     func contentProcessDidTerminate() {
         // 后台内存吃紧时 WebKit 会杀掉内容进程，回到前台后整体重载
+        log("网页进程被系统回收，重新加载")
         hasCommittedContent = false
         reload()
     }
 
     func downloadDidFinish(_ fileURL: URL) {
+        log("下载完成 \(fileURL.lastPathComponent)")
         showToast(tr("已下载 \(fileURL.lastPathComponent)", "Downloaded \(fileURL.lastPathComponent)"))
         sheet = .share(items: [fileURL])
     }
 
     func downloadDidFail(_ error: Error) {
+        let nsError = error as NSError
+        log("下载失败 \(nsError.domain) \(nsError.code)")
         showToast(tr("下载失败：\(error.localizedDescription)", "Download failed: \(error.localizedDescription)"))
     }
+
+    // MARK: - 诊断
+
+    /// 记一条原生壳事件。地址一律经过 `Diagnostics.describe` 脱敏。
+    func log(_ event: String) {
+        diagnosticLog.append("\(Self.logStamp.string(from: Date())) \(event)")
+        if diagnosticLog.count > 80 {
+            diagnosticLog.removeFirst(diagnosticLog.count - 80)
+        }
+    }
+
+    var diagnosticText: String {
+        "ZCode Remote \(AppVersion.display) · \(ProcessInfo.processInfo.operatingSystemVersionString)\n"
+            + diagnosticLog.joined(separator: "\n")
+    }
+
+    private static let logStamp: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "HH:mm:ss.SSS"
+        return formatter
+    }()
 
     // MARK: - Toast
 

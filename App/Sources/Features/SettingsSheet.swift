@@ -54,6 +54,11 @@ struct SettingsSheet: View {
                 }
 
                 Section {
+                    NavigationLink {
+                        DiagnosticsView(web: web)
+                    } label: {
+                        Label(tr("诊断信息", "Diagnostics"), systemImage: "stethoscope")
+                    }
                     Link(destination: URL(string: "https://zcode.z.ai/docs")!) {
                         Label(tr("ZCode 文档", "ZCode Docs"), systemImage: "book")
                     }
@@ -64,7 +69,10 @@ struct SettingsSheet: View {
                     Text(tr("ZCode Remote 是官方 Web 远程控制页面的原生外壳，"
                             + "登录、配对与消息收发均在页面内完成。",
                             "ZCode Remote is a native shell around the official web remote control page. "
-                            + "Sign-in, pairing and messaging all happen inside the page."))
+                            + "Sign-in, pairing and messaging all happen inside the page.")
+                         + tr("\n诊断信息只记录原生壳这边的导航和加载事件，不含参数值和登录内容。",
+                              "\nDiagnostics only record navigation and loading events on the native side — "
+                              + "no parameter values, no sign-in content."))
                 }
             }
             .navigationTitle(tr("设置", "Settings"))

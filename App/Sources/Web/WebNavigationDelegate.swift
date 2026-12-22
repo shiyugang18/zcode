@@ -42,10 +42,12 @@ final class WebNavigationDelegate: NSObject, WKNavigationDelegate, WKUIDelegate,
         // 兜底：正常情况下弹窗都在 createWebViewWith 里处理掉了，不会走到这里
         let isPopup = navigationAction.targetFrame == nil
         let isUserInitiated = navigationAction.navigationType == .linkActivated || isPopup
+        let isOnAppPage = RemoteLink.isAppPage(webView.url)
 
-        switch RemoteLink.decide(url: url,
-                                 isUserInitiated: isUserInitiated,
-                                 isOnAppPage: RemoteLink.isAppPage(webView.url)) {
+        let decision = RemoteLink.decide(url: url, isUserInitiated: isUserInitiated, isOnAppPage: isOnAppPage)
+        logNavigation(decision, url: url, kind: Self.describe(navigationAction.navigationType), onAppPage: isOnAppPage)
+
+        switch decision {
         case .allow:
             decisionHandler(.allow)
         case .openExternally:
@@ -109,9 +111,11 @@ final class WebNavigationDelegate: NSObject, WKNavigationDelegate, WKUIDelegate,
         // 首个请求是 about:blank：直接忽略。载入主视图会让整个应用白屏。
         guard let url = navigationAction.request.url, url.scheme != "about" else { return nil }
 
-        switch RemoteLink.decide(url: url,
-                                 isUserInitiated: true,
-                                 isOnAppPage: RemoteLink.isAppPage(webView.url)) {
+        let isOnAppPage = RemoteLink.isAppPage(webView.url)
+        let decision = RemoteLink.decide(url: url, isUserInitiated: true, isOnAppPage: isOnAppPage)
+        logNavigation(decision, url: url, kind: "弹窗", onAppPage: isOnAppPage)
+
+        switch decision {
         case .allow:
             webView.load(navigationAction.request)
         case .openExternally:
@@ -120,6 +124,32 @@ final class WebNavigationDelegate: NSObject, WKNavigationDelegate, WKUIDelegate,
             break
         }
         return nil
+    }
+
+    /// 把导航决策记进诊断日志：排查“链接为什么跳出去了 / 为什么没跳”时看这里。
+    private func logNavigation(_ decision: RemoteLink.NavigationDecision,
+                               url: URL,
+                               kind: String,
+                               onAppPage: Bool) {
+        let outcome: String
+        switch decision {
+        case .allow: outcome = "留在应用内"
+        case .openExternally: outcome = "离开页面打开"
+        case .cancel: outcome = "丢弃"
+        }
+        model?.log("导航 \(outcome) [\(kind)] \(Diagnostics.describe(url))（当前\(onAppPage ? "在" : "不在")应用页面）")
+    }
+
+    private static func describe(_ type: WKNavigationType) -> String {
+        switch type {
+        case .linkActivated: return "点击链接"
+        case .formSubmitted: return "表单提交"
+        case .formResubmitted: return "表单重提"
+        case .backForward: return "前进后退"
+        case .reload: return "重新加载"
+        case .other: return "脚本跳转"
+        @unknown default: return "其它"
+        }
     }
 
     // WKWebView 不会自己弹 JS 对话框，不实现下面三个，页面的 alert / confirm / prompt 会静默失败。
