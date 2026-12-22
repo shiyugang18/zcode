@@ -220,8 +220,8 @@ final class RemoteWebModel: NSObject, ObservableObject {
     /// 只记设备链接和裸的设备列表页；OAuth 回调（`/remote/v4?code=…&state=…`）是一次性的，记下来下次启动会出错。
     private func remember(_ url: URL) {
         guard RemoteLink.isRemotePage(url) else { return }
-        let hasQuery = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems.isEmpty == false
-        if hasQuery {
+        let queryItems = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        if !queryItems.isEmpty {
             guard RemoteLink.DeviceLink(url: url) != nil else { return }
         }
         settings.lastRemoteURL = url
