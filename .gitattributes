@@ -1,0 +1,4 @@
+# 统一用 LF：CI 在 macOS 上跑，而 Windows 的 autocrlf 会把脚本和配置换成 CRLF
+* text=auto eol=lf
+
+*.png binary

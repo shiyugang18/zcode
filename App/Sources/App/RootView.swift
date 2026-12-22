@@ -9,7 +9,6 @@ struct RootView: View {
     @ObservedObject var network: NetworkMonitor
 
     @State private var isScannerPresented = false
-    @State private var isSettingsPresented = false
 
     var body: some View {
         ZStack {
@@ -19,7 +18,7 @@ struct RootView: View {
                 MainToolbar(
                     web: web,
                     onScan: { isScannerPresented = true },
-                    onSettings: { isSettingsPresented = true }
+                    onSettings: { web.sheet = .settings }
                 )
                 if case .failed(let message) = web.phase {
                     FailureView(
@@ -58,15 +57,18 @@ struct RootView: View {
         .onChange(of: lock.isLocked) { locked in
             guard locked else { return }
             isScannerPresented = false
-            isSettingsPresented = false
-            web.shareRequest = nil
+            web.sheet = nil
         }
         .preferredColorScheme(web.isDarkTheme ? .dark : .light)
-        .sheet(item: $web.shareRequest) { request in
-            ShareSheet(items: request.items)
-        }
-        .sheet(isPresented: $isSettingsPresented) {
-            SettingsSheet(settings: settings, web: web, lock: lock)
+        .sheet(item: $web.sheet) { sheet in
+            switch sheet {
+            case .settings:
+                SettingsSheet(settings: settings, web: web, lock: lock)
+            case .share(let items):
+                ShareSheet(items: items)
+            case .safari(let url):
+                SafariView(url: url) { web.sheet = nil }
+            }
         }
         .fullScreenCover(isPresented: $isScannerPresented) {
             QRScannerScreen { url in

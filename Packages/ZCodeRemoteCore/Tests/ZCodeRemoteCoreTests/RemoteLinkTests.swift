@@ -47,6 +47,18 @@ final class RemoteLinkTests: XCTestCase {
         XCTAssertNil(RemoteLink.normalize(#"{"foo":1}"#))
     }
 
+    /// 桌面端 buildWebRemoteControlExternalQrUrl 的产出：sid / mid / name / app_version 四个参数。
+    func testNormalizeAcceptsExactlyWhatTheDesktopQrEncodes() throws {
+        let qr = url("https://zcode.z.ai/remote/v4?sid=d_LIVE&mid=8f14e45f-ceea-467a-9fc1-5a1d3b4c5e6f"
+                     + "&name=DESKTOP-GA39INA&app_version=4.2.1")
+        let result = try XCTUnwrap(RemoteLink.normalize(qr.absoluteString))
+        let link = try XCTUnwrap(RemoteLink.DeviceLink(url: result))
+        XCTAssertEqual(link.sid, "d_LIVE")
+        XCTAssertEqual(link.name, "DESKTOP-GA39INA")
+        XCTAssertEqual(link.appVersion, "4.2.1")
+        XCTAssertEqual(RemoteLink.displayName(of: result), "DESKTOP-GA39INA")
+    }
+
     // MARK: - DeviceLink
 
     func testDeviceLinkParsesQuery() throws {
@@ -70,7 +82,7 @@ final class RemoteLinkTests: XCTestCase {
         XCTAssertNil(RemoteLink.displayName(of: nil))
     }
 
-    // MARK: - isRemotePage
+    // MARK: - isRemotePage / isAppPage / isRestorable
 
     func testIsRemotePage() {
         XCTAssertTrue(RemoteLink.isRemotePage(url("https://zcode.z.ai/remote/v4")))
@@ -82,40 +94,116 @@ final class RemoteLinkTests: XCTestCase {
         XCTAssertFalse(RemoteLink.isRemotePage(url("https://chat.z.ai/remote/v4")))
     }
 
-    // MARK: - decide
-
-    func testAppPagesStayInWebView() {
-        XCTAssertEqual(RemoteLink.decide(url: url(deviceLink), isUserInitiated: true), .allow)
-        XCTAssertEqual(RemoteLink.decide(url: url("https://chat.z.ai/oauth/authorize?x=1"), isUserInitiated: true), .allow)
-        XCTAssertEqual(RemoteLink.decide(url: url("https://zcode.z.ai/remote/v4?code=1&state=2"), isUserInitiated: false), .allow)
-        XCTAssertEqual(RemoteLink.decide(url: url("https://zcode.z.ai/cn/share/callback?code=1"), isUserInitiated: false), .allow)
-        XCTAssertEqual(RemoteLink.decide(url: url("https://open.bigmodel.cn/usercenter"), isUserInitiated: true), .allow)
-        XCTAssertEqual(RemoteLink.decide(url: url("https://docs.z.ai/devpack/overview"), isUserInitiated: true), .allow)
+    func testIsAppPage() {
+        // 远控页面、登录页（同一个地址）、分享页、回调页都是应用自己的页面
+        XCTAssertTrue(RemoteLink.isAppPage(url(deviceLink)))
+        XCTAssertTrue(RemoteLink.isAppPage(RemoteLink.baseURL))
+        XCTAssertTrue(RemoteLink.isAppPage(url("https://zcode.z.ai/cn/share/abc123")))
+        XCTAssertTrue(RemoteLink.isAppPage(url("https://zcode.z.ai/share/callback?code=1")))
+        XCTAssertTrue(RemoteLink.isAppPage(url("http://localhost:3000/remote/v4?sid=d_X")))
+        // 官网、文档、登录授权页、别的域名都不是
+        XCTAssertFalse(RemoteLink.isAppPage(url("https://zcode.z.ai/docs")))
+        XCTAssertFalse(RemoteLink.isAppPage(url("https://zcode.z.ai/")))
+        XCTAssertFalse(RemoteLink.isAppPage(url("https://zcode.z.ai.evil.com/remote/v4?sid=d_X")))
+        XCTAssertFalse(RemoteLink.isAppPage(url("https://chat.z.ai/auth?client_id=x")))
+        XCTAssertFalse(RemoteLink.isAppPage(url("https://docs.z.ai/devpack/overview")))
+        XCTAssertFalse(RemoteLink.isAppPage(nil))
     }
 
-    func testMarketingPagesOpenInSafariOnlyWhenUserInitiated() {
-        let docs = url("https://zcode.z.ai/docs")
-        XCTAssertEqual(RemoteLink.decide(url: docs, isUserInitiated: true), .openExternally)
-        XCTAssertEqual(RemoteLink.decide(url: docs, isUserInitiated: false), .allow)
-        XCTAssertEqual(RemoteLink.decide(url: url("https://zcode.z.ai/"), isUserInitiated: true), .openExternally)
-        XCTAssertEqual(RemoteLink.decide(url: url("https://zcode.z.ai/terms"), isUserInitiated: true), .openExternally)
+    func testIsRestorable() {
+        // 设备链接和裸的远控页面：可以当下次启动的入口
+        XCTAssertTrue(RemoteLink.isRestorable(url(deviceLink)))
+        XCTAssertTrue(RemoteLink.isRestorable(RemoteLink.baseURL))
+        // OAuth 回调带着一次性的 code / state，绝不能记下来
+        XCTAssertFalse(RemoteLink.isRestorable(url("https://zcode.z.ai/remote/v4?code=c&state=s")))
+        XCTAssertFalse(RemoteLink.isRestorable(url("https://zcode.z.ai/remote/v4?state=s")))
+        // 带了参数却不是设备链接的，一律不认
+        XCTAssertFalse(RemoteLink.isRestorable(url("https://zcode.z.ai/remote/v4?mid=1")))
+        XCTAssertFalse(RemoteLink.isRestorable(url("https://zcode.z.ai/remote/v4?sid=%20")))
+        // 别的页面
+        XCTAssertFalse(RemoteLink.isRestorable(url("https://zcode.z.ai/cn/share/abc123")))
+        XCTAssertFalse(RemoteLink.isRestorable(url("https://chat.z.ai/remote/v4?sid=d_X")))
     }
 
-    func testScriptedCrossOriginRedirectsStayInWebView() {
-        // 登录链路可能经过任意第三方域名：脚本发起的跳转必须留在应用内
-        let redirect = url("https://login.example-sso.com/oauth?x=1")
-        XCTAssertEqual(RemoteLink.decide(url: redirect, isUserInitiated: false), .allow)
-        XCTAssertEqual(RemoteLink.decide(url: redirect, isUserInitiated: true), .openExternally)
+    // MARK: - decide：在应用页面里
+
+    func testLinksClickedInsideTheAppPage() {
+        // 文档、社区、Z.ai 系的其它站点：离开当前页面打开
+        XCTAssertEqual(RemoteLink.decide(url: url("https://zcode.z.ai/docs"), isUserInitiated: true, isOnAppPage: true), .openExternally)
+        XCTAssertEqual(RemoteLink.decide(url: url("https://zcode.z.ai/"), isUserInitiated: true, isOnAppPage: true), .openExternally)
+        XCTAssertEqual(RemoteLink.decide(url: url("https://zcode.z.ai/terms"), isUserInitiated: true, isOnAppPage: true), .openExternally)
+        XCTAssertEqual(RemoteLink.decide(url: url("https://discord.gg/abc"), isUserInitiated: true, isOnAppPage: true), .openExternally)
+        XCTAssertEqual(RemoteLink.decide(url: url("https://docs.z.ai/devpack/overview"), isUserInitiated: true, isOnAppPage: true), .openExternally)
+        XCTAssertEqual(RemoteLink.decide(url: url("https://chat.z.ai/"), isUserInitiated: true, isOnAppPage: true), .openExternally)
+
+        // 应用自己的页面（另一台电脑的链接、分享页）：留在应用内
+        XCTAssertEqual(RemoteLink.decide(url: url(deviceLink), isUserInitiated: true, isOnAppPage: true), .allow)
+        XCTAssertEqual(RemoteLink.decide(url: url("https://zcode.z.ai/cn/share/abc123"), isUserInitiated: true, isOnAppPage: true), .allow)
+        XCTAssertEqual(RemoteLink.decide(url: url("http://localhost:3000/x"), isUserInitiated: true, isOnAppPage: true), .allow)
+    }
+
+    func testScriptedNavigationsStayInWebView() {
+        // 脚本跳转、表单、重定向：登录链路（zcode.z.ai → chat.z.ai/api/oauth/authorize → chat.z.ai/auth → 回调）全在这里
+        let script = [
+            "https://chat.z.ai/api/oauth/authorize?client_id=x&redirect_uri=y",
+            "https://chat.z.ai/auth?client_id=x",
+            "https://accounts.example-sso.com/oauth?x=1",
+            "https://zcode.z.ai/remote/v4?code=1&state=2",
+            "https://zcode.z.ai/cn/share/callback?code=1",
+            "https://zcode.z.ai/docs",
+            "https://discord.gg/abc",
+            "https://open.bigmodel.cn/usercenter",
+        ]
+        for string in script {
+            XCTAssertEqual(RemoteLink.decide(url: url(string), isUserInitiated: false, isOnAppPage: true), .allow, string)
+            XCTAssertEqual(RemoteLink.decide(url: url(string), isUserInitiated: false, isOnAppPage: false), .allow, string)
+        }
+    }
+
+    func testLinksClickedOutsideTheAppPageStayInWebView() {
+        // 正停在登录授权页：哪怕用户点的是普通链接也不能跳出去，否则登录态回不来
+        let clicked = [
+            "https://accounts.google.com/o/oauth2/auth?client_id=x",
+            "https://chat.z.ai/",
+            "https://zcode.z.ai/docs",
+            "https://discord.gg/abc",
+        ]
+        for string in clicked {
+            XCTAssertEqual(RemoteLink.decide(url: url(string), isUserInitiated: true, isOnAppPage: false), .allow, string)
+        }
+        // 目标是应用页面时自然也留在应用内
+        XCTAssertEqual(RemoteLink.decide(url: url(deviceLink), isUserInitiated: true, isOnAppPage: false), .allow)
     }
 
     func testNonHTTPLinks() {
-        XCTAssertEqual(RemoteLink.decide(url: url("https://discord.gg/abc"), isUserInitiated: true), .openExternally)
-        XCTAssertEqual(RemoteLink.decide(url: url("mailto:a@b.c"), isUserInitiated: true), .openExternally)
-        XCTAssertEqual(RemoteLink.decide(url: url("tel:10086"), isUserInitiated: true), .openExternally)
-        XCTAssertEqual(RemoteLink.decide(url: url("weixin://dl/chat"), isUserInitiated: true), .openExternally)
-        XCTAssertEqual(RemoteLink.decide(url: url("weixin://dl/chat"), isUserInitiated: false), .cancel)
-        XCTAssertEqual(RemoteLink.decide(url: url("about:blank"), isUserInitiated: true), .allow)
-        XCTAssertEqual(RemoteLink.decide(url: url("blob:https://zcode.z.ai/1234"), isUserInitiated: false), .allow)
-        XCTAssertEqual(RemoteLink.decide(url: url("data:text/plain,hi"), isUserInitiated: false), .allow)
+        // 电话、邮件、第三方 App：用户发起才交给系统，脚本发起的一律丢弃
+        XCTAssertEqual(RemoteLink.decide(url: url("mailto:a@b.c"), isUserInitiated: true, isOnAppPage: true), .openExternally)
+        XCTAssertEqual(RemoteLink.decide(url: url("tel:10086"), isUserInitiated: true, isOnAppPage: true), .openExternally)
+        XCTAssertEqual(RemoteLink.decide(url: url("weixin://dl/chat"), isUserInitiated: true, isOnAppPage: true), .openExternally)
+        XCTAssertEqual(RemoteLink.decide(url: url("weixin://dl/chat"), isUserInitiated: true, isOnAppPage: false), .openExternally)
+        XCTAssertEqual(RemoteLink.decide(url: url("weixin://dl/chat"), isUserInitiated: false, isOnAppPage: true), .cancel)
+
+        // 页面内部用的伪协议
+        for string in ["about:blank", "blob:https://zcode.z.ai/1234", "data:text/plain,hi"] {
+            XCTAssertEqual(RemoteLink.decide(url: url(string), isUserInitiated: true, isOnAppPage: true), .allow, string)
+            XCTAssertEqual(RemoteLink.decide(url: url(string), isUserInitiated: false, isOnAppPage: false), .allow, string)
+        }
+    }
+
+    // MARK: - PageTheme
+
+    func testPageThemeMapsThePagesStorageValue() {
+        // 页面缺省就是 zai-dark；键不存在（nil）也按深色算
+        XCTAssertTrue(PageTheme.isDark(preference: nil, systemIsDark: false))
+        XCTAssertTrue(PageTheme.isDark(preference: "zai-dark", systemIsDark: false))
+        XCTAssertTrue(PageTheme.isDark(preference: "dark", systemIsDark: false))
+        XCTAssertFalse(PageTheme.isDark(preference: "zai-light", systemIsDark: true))
+        XCTAssertFalse(PageTheme.isDark(preference: "light", systemIsDark: true))
+        // system 跟随系统外观
+        XCTAssertTrue(PageTheme.isDark(preference: "system", systemIsDark: true))
+        XCTAssertFalse(PageTheme.isDark(preference: "system", systemIsDark: false))
+        // 不认识的值按页面缺省处理
+        XCTAssertTrue(PageTheme.isDark(preference: "whatever", systemIsDark: false))
+        XCTAssertEqual(PageTheme.storageKey, "zcode-theme")
     }
 }

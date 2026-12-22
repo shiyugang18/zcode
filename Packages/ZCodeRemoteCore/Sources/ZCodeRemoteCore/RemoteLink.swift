@@ -8,10 +8,8 @@ public enum RemoteLink {
     public static let remotePath = "/remote/v4"
     public static let baseURL = URL(string: "https://zcode.z.ai/remote/v4")!
 
-    /// 允许在 WKWebView 内完成导航的域名后缀：应用本体、Z.ai 登录授权、智谱开放平台回调。
-    static let inAppHostSuffixes = ["zcode.z.ai", "z.ai", "bigmodel.cn"]
-    /// zcode.z.ai 下属于应用本体的路径前缀；其余路径（官网、文档、条款）交给 Safari。
-    static let inAppPathPrefixes = ["/remote", "/share", "/cn/share"]
+    /// zcode.z.ai 下属于应用本体的路径前缀；其余路径（官网、文档、条款）不属于应用。
+    static let appPathPrefixes = ["/remote", "/share", "/cn/share"]
     /// 扫码结果若是 JSON，按这些键依次找链接。
     static let linkKeys = ["url", "link", "href", "qrCodeUrl", "qrcodeUrl"]
     /// 本地调试地址（配合 ZCode 桌面端的 dev 模式）。
@@ -79,6 +77,23 @@ public enum RemoteLink {
         return isSecure && (host == appHost || isLocal) && trimmedPath(url) == remotePath
     }
 
+    /// 是否是应用自己的页面：应用域名（或本地调试地址）+ 应用路径。
+    /// 远控页面、登录页、会话分享页都是；官网、文档不是。
+    public static func isAppPage(_ url: URL?) -> Bool {
+        guard let url, let host = url.host?.lowercased() else { return false }
+        guard host == appHost || localHosts.contains(host) else { return false }
+        return hasAppPath(url)
+    }
+
+    /// 这个地址能不能当作“下次启动直接打开”的链接：只认设备链接和不带参数的远控页面。
+    ///
+    /// OAuth 回调（`/remote/v4?code=…&state=…`）是一次性的，记下来下次启动会重放一个失效的 code。
+    public static func isRestorable(_ url: URL) -> Bool {
+        guard isRemotePage(url) else { return false }
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        return items.isEmpty || DeviceLink(url: url) != nil
+    }
+
     /// 链接里的设备名（桌面端二维码的 `name` 参数，例如电脑主机名）。
     public static func displayName(of url: URL?) -> String? {
         guard let url else { return nil }
@@ -90,7 +105,7 @@ public enum RemoteLink {
     public enum NavigationDecision: Equatable {
         /// 在 WKWebView 内继续加载
         case allow
-        /// 交给系统打开（Safari 或其它 App）
+        /// 离开当前页面打开（应用内浏览器或其它 App）
         case openExternally
         /// 丢弃
         case cancel
@@ -98,10 +113,19 @@ public enum RemoteLink {
 
     /// 决定一次主框架导航在哪里进行。
     ///
-    /// - Parameter isUserInitiated: 用户点击链接、或页面为响应用户操作而 `window.open` 的外链传 true；
-    ///   脚本跳转、表单提交、OAuth 重定向传 false —— 登录链路上的跨域跳转必须留在 WKWebView 内，
-    ///   否则登录态（cookie / localStorage）拿不回来。
-    public static func decide(url: URL, isUserInitiated: Bool) -> NavigationDecision {
+    /// 只有“在应用页面里、用户主动点开的、不属于应用本体的 http(s) 链接”才会 `openExternally`，
+    /// 例如聊天内容里的文档和社区链接。其余一律留在 WKWebView 内：
+    ///
+    /// - 脚本跳转、表单提交、OAuth 重定向：登录链路上的跨域跳转，跳出去登录态就回不来；
+    /// - 当前不在应用页面（比如正停在 `chat.z.ai` 的登录授权页）：这时的任何跳转都属于登录流程，
+    ///   哪怕是普通链接也不能打断。
+    ///
+    /// - Parameters:
+    ///   - isUserInitiated: 用户点击链接、或页面为响应用户操作而 `window.open` 的外链为 true。
+    ///   - isOnAppPage: 当前停留的页面是否是应用自己的页面，见 `isAppPage(_:)`。
+    public static func decide(url: URL,
+                              isUserInitiated: Bool,
+                              isOnAppPage: Bool = true) -> NavigationDecision {
         guard let scheme = url.scheme?.lowercased() else { return .cancel }
         switch scheme {
         case "about", "blob", "data", "javascript":
@@ -109,26 +133,16 @@ public enum RemoteLink {
         case "http", "https":
             guard let host = url.host?.lowercased() else { return .cancel }
             if localHosts.contains(host) { return .allow }
-            guard isZaiHost(host) else {
-                return isUserInitiated ? .openExternally : .allow
-            }
-            // 应用域名下的官网/文档/条款：用户主动点开时交给 Safari，避免离开应用后回退要整页重载
-            if host == appHost, isUserInitiated, !isAppPath(url) {
-                return .openExternally
-            }
-            return .allow
+            guard isUserInitiated, isOnAppPage, !isAppPage(url) else { return .allow }
+            return .openExternally
         default:
             return isUserInitiated ? .openExternally : .cancel
         }
     }
 
-    static func isZaiHost(_ host: String) -> Bool {
-        inAppHostSuffixes.contains { host == $0 || host.hasSuffix("." + $0) }
-    }
-
-    static func isAppPath(_ url: URL) -> Bool {
+    static func hasAppPath(_ url: URL) -> Bool {
         let path = trimmedPath(url)
-        return inAppPathPrefixes.contains { path == $0 || path.hasPrefix($0 + "/") }
+        return appPathPrefixes.contains { path == $0 || path.hasPrefix($0 + "/") }
     }
 
     static func trimmedPath(_ url: URL) -> String {
@@ -137,5 +151,23 @@ public enum RemoteLink {
             path.removeLast()
         }
         return path
+    }
+}
+
+/// 远控页面的主题偏好。页面把它存在 `localStorage["zcode-theme"]`，
+/// 取值 zai-dark / zai-light / dark / light / system，缺省为 zai-dark。
+public enum PageTheme {
+    public static let storageKey = "zcode-theme"
+
+    /// 把页面的主题偏好折算成深色 / 浅色。
+    public static func isDark(preference: String?, systemIsDark: Bool) -> Bool {
+        switch preference {
+        case "light", "zai-light":
+            return false
+        case "system":
+            return systemIsDark
+        default:
+            return true
+        }
     }
 }

@@ -19,10 +19,20 @@ final class RemoteWebModel: NSObject, ObservableObject {
         case failed(String)
     }
 
-    /// 需要弹系统分享面板的内容：下载完成的文件、当前链接
-    struct ShareRequest: Identifiable {
-        let id = UUID()
-        let items: [Any]
+    /// 以 sheet 呈现的原生页面。
+    /// 集中成一个入口：同一时刻只能呈现一个 sheet，应用锁上锁时也只需要把它置空。
+    enum Sheet: Identifiable {
+        case settings
+        case share(items: [Any])
+        case safari(URL)
+
+        var id: String {
+            switch self {
+            case .settings: return "settings"
+            case .share: return "share"
+            case .safari(let url): return "safari:" + url.absoluteString
+            }
+        }
     }
 
     @Published private(set) var phase: Phase = .idle
@@ -32,7 +42,7 @@ final class RemoteWebModel: NSObject, ObservableObject {
     /// 远控页面自己不显示：登录跳转会在历史里留下 OAuth 中间页，在主页上点返回只会掉进那些页面。
     @Published private(set) var shouldShowBackButton = false
     @Published private(set) var isDarkTheme = true
-    @Published var shareRequest: ShareRequest?
+    @Published var sheet: Sheet?
     @Published var toast: String?
 
     let webView: WKWebView
@@ -86,7 +96,7 @@ final class RemoteWebModel: NSObject, ObservableObject {
             webView.observe(\.url, options: [.new]) { [weak self] webView, _ in
                 self?.currentURLDidChange(to: webView.url)
             },
-            webView.observe(\.canGoBack, options: .new) { [weak self] webView, _ in
+            webView.observe(\.canGoBack, options: .new) { [weak self] _, _ in
                 self?.refreshBackButtonState()
             },
         ]
@@ -129,6 +139,18 @@ final class RemoteWebModel: NSObject, ObservableObject {
         webView.goBack()
     }
 
+    /// 页面里点开的外链：http(s) 用应用内浏览器打开，不离开 App（退后台会断开远控连接）；
+    /// 其它协议（电话、邮件、第三方 App）交给系统。
+    func openExternal(_ url: URL) {
+        let scheme = url.scheme?.lowercased()
+        if scheme == "http" || scheme == "https" {
+            sheet = .safari(url)
+        } else {
+            UIApplication.shared.open(url)
+        }
+    }
+
+    /// 菜单里的“在 Safari 中打开”：这个是用户明确要去 Safari。
     func openInSafari() {
         UIApplication.shared.open(shareURL)
     }
@@ -139,7 +161,7 @@ final class RemoteWebModel: NSObject, ObservableObject {
     }
 
     func shareLink() {
-        shareRequest = ShareRequest(items: [shareURL])
+        sheet = .share(items: [shareURL])
     }
 
     // MARK: - 前后台
@@ -166,28 +188,20 @@ final class RemoteWebModel: NSObject, ObservableObject {
 
     // MARK: - 主题
 
-    /// 页面把主题存在 `localStorage["zcode-theme"]`（zai-dark / zai-light / dark / light / system）。
+    /// 页面把主题存在 `localStorage` 里，键和取值见 `PageTheme`。
     func refreshTheme() {
         guard hasCommittedContent,
               let url = webView.url,
               url.host?.lowercased() == RemoteLink.appHost
         else { return }
-        webView.evaluateJavaScript("localStorage.getItem('zcode-theme')") { [weak self] value, _ in
+        webView.evaluateJavaScript("localStorage.getItem('\(PageTheme.storageKey)')") { [weak self] value, _ in
             self?.applyTheme(preference: value as? String)
         }
     }
 
     private func applyTheme(preference: String?) {
-        let dark: Bool
-        switch preference {
-        case "light", "zai-light":
-            dark = false
-        case "system":
-            dark = webView.traitCollection.userInterfaceStyle == .dark
-        default:
-            dark = true     // 页面默认 zai-dark
-        }
-        applyTheme(dark: dark)
+        let systemIsDark = webView.traitCollection.userInterfaceStyle == .dark
+        applyTheme(dark: PageTheme.isDark(preference: preference, systemIsDark: systemIsDark))
     }
 
     private func applyTheme(dark: Bool) {
@@ -217,13 +231,9 @@ final class RemoteWebModel: NSObject, ObservableObject {
         shouldShowBackButton = webView.canGoBack && !onRemotePage
     }
 
-    /// 只记设备链接和裸的设备列表页；OAuth 回调（`/remote/v4?code=…&state=…`）是一次性的，记下来下次启动会出错。
+    /// 只记设备链接和裸的远控页面，判定规则在 `RemoteLink.isRestorable`。
     private func remember(_ url: URL) {
-        guard RemoteLink.isRemotePage(url) else { return }
-        let queryItems = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-        if !queryItems.isEmpty {
-            guard RemoteLink.DeviceLink(url: url) != nil else { return }
-        }
+        guard RemoteLink.isRestorable(url) else { return }
         settings.lastRemoteURL = url
     }
 
@@ -272,7 +282,7 @@ final class RemoteWebModel: NSObject, ObservableObject {
 
     func downloadDidFinish(_ fileURL: URL) {
         showToast(tr("已下载 \(fileURL.lastPathComponent)", "Downloaded \(fileURL.lastPathComponent)"))
-        shareRequest = ShareRequest(items: [fileURL])
+        sheet = .share(items: [fileURL])
     }
 
     func downloadDidFail(_ error: Error) {

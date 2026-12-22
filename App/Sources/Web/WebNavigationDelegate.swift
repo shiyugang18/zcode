@@ -6,7 +6,7 @@ import ZCodeRemoteCore
 ///
 /// 这里决定“哪些导航留在应用内”：
 /// - 登录链路的跨域跳转（zcode.z.ai → chat.z.ai → 回调）必须留在 WKWebView 内才能拿回登录态；
-/// - 页面里 `window.open` 出去的外链（文档、社区等）交给 Safari；
+/// - 在应用页面里用户点开的外链（文档、社区等）离开当前页面，交给应用内浏览器；
 /// - WKWebView 展示不了的类型转为下载，完成后弹系统分享面板（“存储到文件 / AirDrop”）。
 ///
 /// 代理方法的签名都已对照 Apple 官方文档核对过：签名写错不会报编译错，方法只会永远不被调用。
@@ -15,6 +15,15 @@ final class WebNavigationDelegate: NSObject, WKNavigationDelegate, WKUIDelegate,
 
     /// 每个 WKDownload 的落盘路径：决定保存位置时记下，完成时取回（完成回调不带文件地址）。
     private var destinations: [ObjectIdentifier: URL] = [:]
+
+    /// 外链的去向交给模型决定：http(s) 走应用内浏览器，其它协议交给系统。
+    private func openExternally(_ url: URL) {
+        if let model {
+            model.openExternal(url)
+        } else {
+            UIApplication.shared.open(url)
+        }
+    }
 
     // MARK: - WKNavigationDelegate
 
@@ -34,12 +43,14 @@ final class WebNavigationDelegate: NSObject, WKNavigationDelegate, WKUIDelegate,
         let isPopup = navigationAction.targetFrame == nil
         let isUserInitiated = navigationAction.navigationType == .linkActivated || isPopup
 
-        switch RemoteLink.decide(url: url, isUserInitiated: isUserInitiated) {
+        switch RemoteLink.decide(url: url,
+                                 isUserInitiated: isUserInitiated,
+                                 isOnAppPage: RemoteLink.isAppPage(webView.url)) {
         case .allow:
             decisionHandler(.allow)
         case .openExternally:
             decisionHandler(.cancel)
-            UIApplication.shared.open(url)
+            openExternally(url)
         case .cancel:
             decisionHandler(.cancel)
         }
@@ -98,11 +109,13 @@ final class WebNavigationDelegate: NSObject, WKNavigationDelegate, WKUIDelegate,
         // 首个请求是 about:blank：直接忽略。载入主视图会让整个应用白屏。
         guard let url = navigationAction.request.url, url.scheme != "about" else { return nil }
 
-        switch RemoteLink.decide(url: url, isUserInitiated: true) {
+        switch RemoteLink.decide(url: url,
+                                 isUserInitiated: true,
+                                 isOnAppPage: RemoteLink.isAppPage(webView.url)) {
         case .allow:
             webView.load(navigationAction.request)
         case .openExternally:
-            UIApplication.shared.open(url)
+            openExternally(url)
         case .cancel:
             break
         }
