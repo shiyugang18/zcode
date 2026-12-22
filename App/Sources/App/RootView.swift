@@ -1,0 +1,98 @@
+import SwiftUI
+
+struct RootView: View {
+    // 依赖显式传入而不是走 environmentObject：
+    // 带 private 无默认值属性的结构体，合成出的初始化器会变成 private，跨文件构造会编译失败。
+    @ObservedObject var settings: AppSettings
+    @ObservedObject var web: RemoteWebModel
+    @ObservedObject var lock: AppLockController
+    @ObservedObject var network: NetworkMonitor
+
+    @State private var isScannerPresented = false
+    @State private var isSettingsPresented = false
+
+    var body: some View {
+        ZStack {
+            Color(uiColor: .systemBackground).ignoresSafeArea()
+
+            VStack(spacing: 0) {
+                MainToolbar(
+                    web: web,
+                    onScan: { isScannerPresented = true },
+                    onSettings: { isSettingsPresented = true }
+                )
+                if case .failed(let message) = web.phase {
+                    FailureView(
+                        message: message,
+                        onRetry: { web.reload() },
+                        onOpenInSafari: { web.openInSafari() }
+                    )
+                } else {
+                    RemoteWebView(model: web)
+                }
+            }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if !network.isOnline {
+                    OfflineBanner()
+                }
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: web.toast)
+        .overlay(alignment: .bottom) {
+            if let toast = web.toast {
+                ToastView(text: toast)
+                    .padding(.bottom, 16)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        // 应用锁盖在最上层；上锁时顺手收起已弹出的 sheet / 扫码页
+        .overlay {
+            if lock.isLocked {
+                LockScreenView(lock: lock)
+            }
+        }
+        .onChange(of: lock.isLocked) { locked in
+            guard locked else { return }
+            isScannerPresented = false
+            isSettingsPresented = false
+            web.shareRequest = nil
+        }
+        .preferredColorScheme(web.isDarkTheme ? .dark : .light)
+        .sheet(item: $web.shareRequest) { request in
+            ShareSheet(items: request.items)
+        }
+        .sheet(isPresented: $isSettingsPresented) {
+            SettingsSheet(settings: settings, web: web, lock: lock)
+        }
+        .fullScreenCover(isPresented: $isScannerPresented) {
+            QRScannerScreen { url in
+                web.open(url)
+            }
+        }
+    }
+}
+
+struct ToastView: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.footnote.weight(.medium))
+            .lineLimit(2)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(.regularMaterial, in: Capsule())
+            .shadow(radius: 6, y: 2)
+    }
+}
+
+struct OfflineBanner: View {
+    var body: some View {
+        Label(tr("网络已断开", "Offline"), systemImage: "wifi.slash")
+            .font(.footnote.weight(.medium))
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+            .background(Color.orange)
+            .foregroundStyle(.white)
+    }
+}

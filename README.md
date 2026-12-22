@@ -1,0 +1,105 @@
+# ZCode Remote for iOS
+
+把 ZCode 官方的 Web 远程控制页面（`https://zcode.z.ai/remote/v4`）内嵌进一个原生 iOS 外壳，
+用手机控制电脑上的 ZCode。
+
+## 为什么内嵌 H5 而不是原生重写
+
+远控页面的三样核心能力都不适合在原生层复刻：
+
+| 能力 | 页面里的做法 | 原生重写的代价 |
+| --- | --- | --- |
+| 登录 | `location.assign` 跳到 chat.z.ai 做 OAuth，回调到 `/remote/v4` | 要自己接 OAuth，拿账号 JWT |
+| 配对 | 中继 WebSocket `wss://zcode.z.ai/api/v1/remote/ws2`，`auth_init` → `pair_status_ack: matched` | 协议一变就得跟着改 |
+| 收发 | 中继上跑 RPC 分帧 | 同上 |
+
+内嵌之后这些全部沿用页面现有逻辑，官方升级页面即自动获得新能力；原生层只做手机端该做的事。
+
+## 功能
+
+- **内嵌官方远控页面**，登录态、已配对设备持久保存（`WKWebsiteDataStore.default()`）
+- **扫码连接电脑**：对着桌面端 ZCode「远程控制」里的二维码扫一下即可；也支持手动粘贴链接
+- **记住上次的设备**，冷启动直达；菜单里可回到设备列表换一台电脑
+- **主题跟随页面**：读取页面的 `zcode-theme`，原生工具栏 / 设置页同步深浅色，启动首帧不闪白
+- **文件下载**：网页下载的文件走系统分享面板（存储到“文件” / AirDrop）
+- **外链分流**：页面里 `window.open` 出去的文档、社区链接交给 Safari；登录链路上的跨域跳转留在应用内，否则登录态拿不回来
+- **JS 对话框**：`alert / confirm / prompt` 转成原生弹窗（WKWebView 默认不弹）
+- 断网横幅、首屏加载失败整页重试、Toast
+- **应用锁**：退后台再回来需要 Face ID / Touch ID / 密码（可选，默认关）
+- 屏幕常亮（可选）
+- 深链：`zcode-remote://open?url=<encoded 远控链接>`
+
+## 目录结构
+
+```
+project.yml                  # XcodeGen 配置（Info.plist 由它生成到 Config/，已 gitignore）
+App/Sources/
+  ZCodeRemoteApp.swift       # 入口
+  App/                       # 组装根、根视图、默认设备链接
+  Web/                       # WKWebView 状态模型、导航/弹窗/下载代理
+  Features/                  # 工具栏、扫码、设置、应用锁、错误页
+  Platform/                  # 偏好、网络监听、应用锁
+  Support/                   # 双语、震感、分享面板、原生弹窗
+  Resources/                 # Assets.xcassets（图标、强调色、启动底色）
+Packages/ZCodeRemoteCore/    # 纯逻辑：远控链接解析 + 导航分类（含单元测试）
+Scripts/make-icon.js         # 生成图标（零依赖，node Scripts/make-icon.js）
+.github/workflows/ci.yml     # 云构建
+```
+
+## 构建与安装
+
+要求 iOS 16+。
+
+### 方式 A：Mac 本地构建（推荐，可直接真机安装）
+
+```bash
+brew install xcodegen        # 只需一次
+xcodegen generate            # 生成 ZCodeRemote.xcodeproj 与 Config/ZCodeRemote-Info.plist
+open ZCodeRemote.xcodeproj
+```
+
+1. 选中 `ZCodeRemote` target → Signing & Capabilities → 选择你的 **Personal Team**（免费 Apple ID 即可）。
+   `project.yml` 里 `DEVELOPMENT_TEAM` 沿用了 TypeFree-iOS 的团队，换机器的话改成自己的。
+2. 数据线连上 iPhone，Cmd+R。
+
+### 方式 B：GitHub Actions 云构建（无 Mac 也能持续验证）
+
+推到 GitHub 后自动触发（`push` 到 main/master、`pull_request`，或手动 `workflow_dispatch`）：
+
+1. `swift test` 跑核心包的单元测试；
+2. `xcodegen generate` 后分别做模拟器构建和真机（未签名）构建；
+3. 打包出未签名 IPA，上传为 artifact `ZCodeRemote-device-ipa`。
+
+未签名 IPA 可用 Sideloadly / AltStore / 爱思助手等工具重签安装。
+
+```bash
+git init && git add -A && git commit -m "init"
+gh repo create zcode-remote-ios --private --source=. --push
+```
+
+## 首次使用
+
+1. 首次启动会打开 `DefaultRemote.swift` 里写死的设备链接（当前是 `DESKTOP-GA39INA` 那一台），
+   换电脑的话改成你自己的二维码链接，或直接点右上角扫码。
+2. 页面会要求登录 Z.ai 账号（必须和电脑端 ZCode 是同一个账号，否则中继会拒绝配对）。
+3. 登录后即进入该电脑的工作区。
+
+## 注意事项
+
+- **后台挂起**：iOS 会在退后台几秒后挂起 App，WebSocket 随之断开；回到前台页面会自己重连
+  （页面有 `visibilitychange` 处理）。如果回来看见“正在重连”，等一两秒即可。
+- **二维码会失效**：桌面端重新生成二维码后，旧链接会提示“链接已失效”，在 App 里重新扫一次。
+- **键盘**：靠 SwiftUI 收缩安全区让网页重新布局来顶起输入框。真机上如果遇到输入框被遮，
+  把 `RemoteWebView` 上加 `.ignoresSafeArea(.keyboard)` 改成由 WKWebView 自己处理即可。
+- **应用锁**走的是 `deviceOwnerAuthentication`（生物识别失败自动回退到密码），不会把人锁死；
+  设备没设密码时该开关不可用。
+
+## 开发说明
+
+本项目是在 Windows 上写的，**本机没有 Swift 工具链，代码没有经过本地编译**。
+推送后的第一次 CI 运行才是第一次真正的编译；如果 Actions 里有 `error:`，
+把它贴回来即可继续修。提交前能本地做的检查：
+
+```bash
+node Scripts/make-icon.js     # 重新生成图标
+```
