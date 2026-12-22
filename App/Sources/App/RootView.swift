@@ -31,6 +31,10 @@ struct RootView: View {
                     RemoteWebView(model: web)
                 }
             }
+            // 键盘交给 WKWebView 自己处理（和 Safari 一致：布局视口不变，把聚焦的输入框滚到键盘上方）。
+            // 页面是按手机 Safari 的行为开发的；如果让 SwiftUI 收缩安全区，网页重排的同时 WKWebView
+            // 也会按键盘高度滚一次，两边各让一步，内容反而被顶过头。
+            .ignoresSafeArea(.keyboard, edges: .bottom)
             .safeAreaInset(edge: .top, spacing: 0) {
                 if !network.isOnline {
                     OfflineBanner()

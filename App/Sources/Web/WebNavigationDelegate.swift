@@ -8,8 +8,13 @@ import ZCodeRemoteCore
 /// - 登录链路的跨域跳转（zcode.z.ai → chat.z.ai → 回调）必须留在 WKWebView 内才能拿回登录态；
 /// - 页面里 `window.open` 出去的外链（文档、社区等）交给 Safari；
 /// - WKWebView 展示不了的类型转为下载，完成后弹系统分享面板（“存储到文件 / AirDrop”）。
+///
+/// 代理方法的签名都已对照 Apple 官方文档核对过：签名写错不会报编译错，方法只会永远不被调用。
 final class WebNavigationDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     weak var model: RemoteWebModel?
+
+    /// 每个 WKDownload 的落盘路径：决定保存位置时记下，完成时取回（完成回调不带文件地址）。
+    private var destinations: [ObjectIdentifier: URL] = [:]
 
     // MARK: - WKNavigationDelegate
 
@@ -25,7 +30,7 @@ final class WebNavigationDelegate: NSObject, WKNavigationDelegate, WKUIDelegate,
             decisionHandler(.allow)
             return
         }
-        // targetFrame == nil 是页面 window.open 出来的：视作用户主动点开的外链
+        // 兜底：正常情况下弹窗都在 createWebViewWith 里处理掉了，不会走到这里
         let isPopup = navigationAction.targetFrame == nil
         let isUserInitiated = navigationAction.navigationType == .linkActivated || isPopup
 
@@ -84,15 +89,27 @@ final class WebNavigationDelegate: NSObject, WKNavigationDelegate, WKUIDelegate,
                  createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction,
                  windowFeatures: WKWindowFeatures) -> WKWebView? {
-        // 页面里的外链全是 window.open(url, '_blank', 'noopener')：不开新窗口，
-        // 交给当前 webview 重新发起，让它走一遍上面的导航决策。
-        if navigationAction.targetFrame == nil {
+        // 页面里的外链全是 window.open(url, '_blank', 'noopener')：不开新窗口，在这里直接决定去向。
+        //
+        // 必须在这里判“用户发起”，不能改成 webView.load(request) 再走 decidePolicyFor：
+        // 重新发起的请求 navigationType 是 .other，会被当成脚本跳转而留在应用内。
+        //
+        // window.open() 不带参数、之后再赋值 location 的写法（bundle 里终端链接就是这么做的）
+        // 首个请求是 about:blank：直接忽略。载入主视图会让整个应用白屏。
+        guard let url = navigationAction.request.url, url.scheme != "about" else { return nil }
+
+        switch RemoteLink.decide(url: url, isUserInitiated: true) {
+        case .allow:
             webView.load(navigationAction.request)
+        case .openExternally:
+            UIApplication.shared.open(url)
+        case .cancel:
+            break
         }
         return nil
     }
 
-    // WKWebView 不会自己弹 JS 对话框，不实现下面三个页面的 alert / confirm / prompt 会静默失败。
+    // WKWebView 不会自己弹 JS 对话框，不实现下面三个，页面的 alert / confirm / prompt 会静默失败。
 
     func webView(_ webView: WKWebView,
                  runJavaScriptAlertPanelWithMessage message: String,
@@ -126,29 +143,27 @@ final class WebNavigationDelegate: NSObject, WKNavigationDelegate, WKUIDelegate,
 
     // MARK: - WKDownloadDelegate
 
+    /// 必选。系统会把文件直接写到这个路径，完成后原地保留，不会自动清理。
     func download(_ download: WKDownload,
-                  decidePolicyUsingHTTPCookieStore cookieStore: WKHTTPCookieStore,
-                  completionHandler: @escaping (WKDownload.CookiePolicy) -> Void) {
-        completionHandler(.allow)
+                  decideDestinationUsing response: URLResponse,
+                  suggestedFilename: String,
+                  completionHandler: @escaping (URL?) -> Void) {
+        let destination = DownloadStore.stagingDestination(for: suggestedFilename)
+        destinations[ObjectIdentifier(download)] = destination
+        completionHandler(destination)
     }
 
     func download(_ download: WKDownload,
-                  decidePolicyForHTTPRedirect response: HTTPURLResponse,
+                  willPerformHTTPRedirection response: HTTPURLResponse,
                   newRequest request: URLRequest,
                   decisionHandler: @escaping (WKDownload.RedirectPolicy) -> Void) {
         decisionHandler(.allow)
     }
 
-    func download(_ download: WKDownload,
-                  decideDestinationForSuggestedFilename suggestedFilename: String,
-                  completionHandler: @escaping (URL?) -> Void) {
-        completionHandler(DownloadStore.destination(for: suggestedFilename))
-    }
-
-    func download(_ download: WKDownload, didFinishDownloadingTo destinationURL: URL) {
-        // 系统在这个方法返回后就会删掉文件，先挪到自己的目录
+    func downloadDidFinish(_ download: WKDownload) {
+        guard let staged = destinations.removeValue(forKey: ObjectIdentifier(download)) else { return }
         do {
-            let kept = try DownloadStore.keep(destinationURL)
+            let kept = try DownloadStore.finalize(staged)
             model?.downloadDidFinish(kept)
         } catch {
             model?.downloadDidFail(error)
@@ -156,6 +171,9 @@ final class WebNavigationDelegate: NSObject, WKNavigationDelegate, WKUIDelegate,
     }
 
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        if let staged = destinations.removeValue(forKey: ObjectIdentifier(download)) {
+            try? FileManager.default.removeItem(at: staged)
+        }
         let nsError = error as NSError
         guard nsError.domain == NSURLErrorDomain, nsError.code == NSURLErrorCancelled else {
             model?.downloadDidFail(error)
@@ -173,33 +191,39 @@ enum DownloadStore {
         return url
     }
 
-    /// WebKit 写入用的目标路径（带 UUID，避免同名冲突）。
-    static func destination(for suggestedFilename: String) -> URL {
+    /// WebKit 写入用的路径：带 UUID 前缀，避免同名文件互相覆盖。
+    static func stagingDestination(for suggestedFilename: String) -> URL {
         directory.appendingPathComponent("\(UUID().uuidString)-\(safeName(suggestedFilename))")
     }
 
-    /// 把下好的文件改成干净的名字留下。
-    static func keep(_ downloaded: URL) throws -> URL {
-        let name = safeName(downloaded.lastPathComponent)
-        let target = directory.appendingPathComponent(name)
+    /// 把带前缀的文件改成干净的名字留下；同名旧文件直接覆盖。
+    static func finalize(_ staged: URL) throws -> URL {
+        let target = directory.appendingPathComponent(safeName(strippingUUIDPrefix(from: staged.lastPathComponent)))
         try? FileManager.default.removeItem(at: target)
-        try FileManager.default.moveItem(at: downloaded, to: target)
+        try FileManager.default.moveItem(at: staged, to: target)
         return target
     }
 
     /// 启动时清掉上次遗留的下载。
     static func purge() {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("ZCodeRemoteDownloads", isDirectory: true)
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ZCodeRemoteDownloads", isDirectory: true)
         try? FileManager.default.removeItem(at: url)
+    }
+
+    private static let uuidPrefix = try! NSRegularExpression(pattern: "^[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}-")
+
+    private static func strippingUUIDPrefix(from name: String) -> String {
+        let range = NSRange(name.startIndex..., in: name)
+        guard let match = uuidPrefix.firstMatch(in: name, range: range), let found = Range(match.range, in: name) else {
+            return name
+        }
+        return String(name[found.upperBound...])
     }
 
     private static func safeName(_ name: String) -> String {
         let invalid = CharacterSet(charactersIn: "/\\:?%*|\"<>")
-        var cleaned = name.components(separatedBy: invalid).joined(separator: "_")
-        if let dash = cleaned.range(of: "^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}-", options: .regularExpression) {
-            cleaned.removeSubrange(dash)
-        }
-        cleaned = String(cleaned.prefix(120))
+        let cleaned = String(name.components(separatedBy: invalid).joined(separator: "_").prefix(120))
         return cleaned.isEmpty ? "Download" : cleaned
     }
 }

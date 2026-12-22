@@ -22,7 +22,8 @@
 - **记住上次的设备**，冷启动直达；菜单里可回到设备列表换一台电脑
 - **主题跟随页面**：读取页面的 `zcode-theme`，原生工具栏 / 设置页同步深浅色，启动首帧不闪白
 - **文件下载**：网页下载的文件走系统分享面板（存储到“文件” / AirDrop）
-- **外链分流**：页面里 `window.open` 出去的文档、社区链接交给 Safari；登录链路上的跨域跳转留在应用内，否则登录态拿不回来
+- **外链分流**：页面里 `window.open` 出去的文档、社区链接交给 Safari；登录链路上的跨域跳转留在应用内，否则登录态拿不回来。
+  页面内整页跳到别处（分享页等）时，工具栏出现返回键，左边缘右滑也可返回
 - **JS 对话框**：`alert / confirm / prompt` 转成原生弹窗（WKWebView 默认不弹）
 - 断网横幅、首屏加载失败整页重试、Toast
 - **应用锁**：退后台再回来需要 Face ID / Touch ID / 密码（可选，默认关）
@@ -89,16 +90,32 @@ gh repo create zcode-remote-ios --private --source=. --push
 - **后台挂起**：iOS 会在退后台几秒后挂起 App，WebSocket 随之断开；回到前台页面会自己重连
   （页面有 `visibilitychange` 处理）。如果回来看见“正在重连”，等一两秒即可。
 - **二维码会失效**：桌面端重新生成二维码后，旧链接会提示“链接已失效”，在 App 里重新扫一次。
-- **键盘**：靠 SwiftUI 收缩安全区让网页重新布局来顶起输入框。真机上如果遇到输入框被遮，
-  把 `RemoteWebView` 上加 `.ignoresSafeArea(.keyboard)` 改成由 WKWebView 自己处理即可。
+- **键盘**：交给 WKWebView 自己处理，和 Safari 一致（布局视口不变，把聚焦的输入框滚到键盘上方）；
+  SwiftUI 这边对内容区 `ignoresSafeArea(.keyboard)`。页面是按手机 Safari 的行为开发的，这样最不容易出偏差。
+  真机上如果输入框仍被键盘遮住，请反馈——这块没法在 Windows 上验证。
 - **应用锁**走的是 `deviceOwnerAuthentication`（生物识别失败自动回退到密码），不会把人锁死；
   设备没设密码时该开关不可用。
+- **先 `window.open()` 再赋值 `location` 的链接不会打开**（bundle 里终端输出中的链接是这种写法）。
+  这类请求的首个地址是 `about:blank`，载入主视图会让应用白屏，所以一律忽略。真机遇到再说。
+- **用户点开的 Z.ai 系链接**（`docs.z.ai`、`chat.z.ai` 等）会在应用内打开而不是跳 Safari——
+  登录页也在这几个域名下，一刀切跳出去会把登录流程打断。打开后用返回键回来即可。
 
 ## 开发说明
 
 本项目是在 Windows 上写的，**本机没有 Swift 工具链，代码没有经过本地编译**。
 推送后的第一次 CI 运行才是第一次真正的编译；如果 Actions 里有 `error:`，
-把它贴回来即可继续修。提交前能本地做的检查：
+把它贴回来即可继续修。
+
+提交前在本地做过的检查：
+
+| 检查 | 做了什么 |
+| --- | --- |
+| 语法解析 | 用 tree-sitter 的 Swift 语法解析全部 `.swift` 文件，无语法错误 |
+| 代理方法签名 | 对照 Apple 官方文档，逐个核对 `WKNavigationDelegate` / `WKUIDelegate` / `WKDownloadDelegate` / `AVCaptureMetadataOutputObjectsDelegate` 的方法签名。签名写错不会报编译错，方法只会永远不被调用 |
+| 链接解析逻辑 | `Packages/ZCodeRemoteCore` 带单元测试，CI 会先跑 |
+| 工程配置 | `project.yml` / `ci.yml` 结构校验，Assets 的 JSON 解析 |
+
+类型检查和链接只能靠 CI。
 
 ```bash
 node Scripts/make-icon.js     # 重新生成图标

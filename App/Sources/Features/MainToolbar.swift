@@ -18,6 +18,15 @@ struct MainToolbar: View {
             }
             Spacer(minLength: 8)
 
+            if web.shouldShowBackButton {
+                Button {
+                    web.goBack()
+                } label: {
+                    Image(systemName: "chevron.left")
+                }
+                .accessibilityLabel(tr("返回", "Back"))
+            }
+
             Button {
                 web.reload()
             } label: {

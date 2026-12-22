@@ -28,6 +28,9 @@ final class RemoteWebModel: NSObject, ObservableObject {
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var progress: Double = 0
     @Published private(set) var currentURL: URL?
+    /// 当前不在远控页面本身（分享页、整页跳到了别处）且能返回时为 true，工具栏显示返回键。
+    /// 远控页面自己不显示：登录跳转会在历史里留下 OAuth 中间页，在主页上点返回只会掉进那些页面。
+    @Published private(set) var shouldShowBackButton = false
     @Published private(set) var isDarkTheme = true
     @Published var shareRequest: ShareRequest?
     @Published var toast: String?
@@ -68,7 +71,7 @@ final class RemoteWebModel: NSObject, ObservableObject {
         navigationDelegate.model = self
         webView.navigationDelegate = navigationDelegate
         webView.uiDelegate = navigationDelegate
-        webView.allowsBackForwardNavigationGestures = false   // 页面是 SPA，边缘滑动返回会把整个应用退回上一个文档
+        webView.allowsBackForwardNavigationGestures = true   // 整页跳转后可从左边缘右滑返回
         webView.allowsLinkPreview = false
         webView.isOpaque = false
         webView.underPageBackgroundColor = .clear
@@ -82,6 +85,9 @@ final class RemoteWebModel: NSObject, ObservableObject {
             },
             webView.observe(\.url, options: [.new]) { [weak self] webView, _ in
                 self?.currentURLDidChange(to: webView.url)
+            },
+            webView.observe(\.canGoBack, options: .new) { [weak self] webView, _ in
+                self?.refreshBackButtonState()
             },
         ]
 
@@ -116,6 +122,11 @@ final class RemoteWebModel: NSObject, ObservableObject {
     /// 设备列表页（登录后可以换一台电脑）
     func openDeviceList() {
         open(RemoteLink.baseURL)
+    }
+
+    /// 回到上一个页面。只有在发生过整页跳转、页面里又没有自己的返回入口时才用得上。
+    func goBack() {
+        webView.goBack()
     }
 
     func openInSafari() {
@@ -195,9 +206,15 @@ final class RemoteWebModel: NSObject, ObservableObject {
 
     private func currentURLDidChange(to url: URL?) {
         currentURL = url
+        refreshBackButtonState()
         if let url {
             remember(url)
         }
+    }
+
+    private func refreshBackButtonState() {
+        let onRemotePage = webView.url.map(RemoteLink.isRemotePage) ?? false
+        shouldShowBackButton = webView.canGoBack && !onRemotePage
     }
 
     /// 只记设备链接和裸的设备列表页；OAuth 回调（`/remote/v4?code=…&state=…`）是一次性的，记下来下次启动会出错。
