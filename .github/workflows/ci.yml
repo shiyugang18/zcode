@@ -47,8 +47,6 @@ jobs:
     name: Xcode Build (iOS)
     runs-on: macos-15-intel
     needs: core-tests
-    env:
-      DERIVED: ${{ runner.temp }}/DerivedData
     steps:
       - uses: actions/checkout@v5
 
@@ -65,15 +63,29 @@ jobs:
             xcodebuild -version
             echo "xcode-select: $(xcode-select -p)"
             echo "iOS Simulator SDK: $(xcrun --sdk iphonesimulator --show-sdk-version)"
+            echo "iOS SDK: $(xcrun --sdk iphoneos --show-sdk-version)"
             swift --version | head -n 1
           } | while IFS= read -r line; do
             echo "::notice::${line:0:300}"
           done
 
+      # 实际生效的构建设置（比在日志里翻更可靠）
+      - name: 构建设置（写入 annotations）
+        run: |
+          xcodebuild -showBuildSettings \
+            -project ZCodeRemote.xcodeproj \
+            -scheme ZCodeRemote \
+            -destination 'generic/platform=iOS Simulator' \
+            | grep -E "^[[:space:]]+(IPHONEOS_DEPLOYMENT_TARGET|SDKROOT|ARCHS|ONLY_ACTIVE_ARCH|SWIFT_VERSION|SWIFT_ENABLE_EXPLICIT_MODULES|SWIFT_STRICT_CONCURRENCY|CLANG_ENABLE_MODULES|DEVELOPMENT_TEAM) " \
+            | while IFS= read -r line; do
+              echo "::notice::${line:0:300}"
+            done
+
       # 全新的 DerivedData：不信任 runner 镜像里预热的模块缓存
       - name: Build for iOS Simulator
         run: |
           set -o pipefail
+          DERIVED="$RUNNER_TEMP/DerivedData"
           xcodebuild build \
             -project ZCodeRemote.xcodeproj \
             -scheme ZCodeRemote \
@@ -85,6 +97,7 @@ jobs:
       - name: Build for iOS device (unsigned)
         run: |
           set -o pipefail
+          DERIVED="$RUNNER_TEMP/DerivedData"
           xcodebuild build \
             -project ZCodeRemote.xcodeproj \
             -scheme ZCodeRemote \
@@ -110,22 +123,41 @@ jobs:
           done
           exit 0
 
-      # 每个 error 前后各几行：报错是哪个 target / SDK / 文件在编译时产生的
+      # 每个步骤最多 10 条 notice，所以把上下文拼成几段长的：全部 error、出错文件用的 target / SDK、每个 error 前后几行
       - name: 错误上下文（写入 annotations）
         if: failure()
         run: |
           for f in /tmp/xcodebuild-sim.log /tmp/xcodebuild-device.log; do
             [ -f "$f" ] || continue
-            { grep -E "IPHONEOS_DEPLOYMENT_TARGET|SDKROOT =|SWIFT_VERSION" "$f" | sort -u | head -n 6; grep -n -B 6 -A 3 -E " error:" "$f" | head -n 60; } \
-              | while IFS= read -r line; do
-                echo "::notice::$(basename "$f") | ${line:0:700}"
+            {
+              echo "== unique errors =="
+              grep -E " error:" "$f" | sort -u | head -n 40 | cut -c1-300
+              echo "== flags used to compile the failing files =="
+              for base in $(grep -oE "/[A-Za-z0-9_.-]+\.swift:[0-9]+:[0-9]+: error:" "$f" | sed -E 's#^/##; s#:[0-9]+:[0-9]+: error:$##' | sort -u); do
+                echo "-- $base"
+                grep -F -- "$base" "$f" | grep -oE -- "-target [^ ]+|-sdk /[^ ]+|-swift-version [^ ]+" | sort | uniq -c
               done
+              echo "== context =="
+              grep -n -B 8 -A 6 -E " error:" "$f" | head -n 150
+            } | awk -v name="$(basename "$f")" '
+              {
+                line = $0
+                gsub(/%/, "%25", line)
+                gsub(/\r/, "", line)
+                if (length(buf) + length(line) + 3 > 3000) {
+                  print "::notice::" name " | " buf
+                  buf = ""
+                }
+                buf = (buf == "" ? line : buf " || " line)
+              }
+              END { if (buf != "") print "::notice::" name " | " buf }'
           done
           exit 0
 
       # 未签名真机包：Sideloadly / AltStore / 爱思助手 等工具可直接重签安装
       - name: 打包真机 unsigned IPA
         run: |
+          DERIVED="$RUNNER_TEMP/DerivedData"
           APP="$DERIVED/Build/Products/Debug-iphoneos/ZCodeRemote.app"
           echo "找到 APP: $APP"
           [ -d "$APP" ] || { echo "未找到 iphoneos ZCodeRemote.app"; find "$DERIVED/Build/Products" -maxdepth 2 || true; exit 1; }
