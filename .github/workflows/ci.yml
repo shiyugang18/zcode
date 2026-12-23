@@ -50,8 +50,19 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # 直接用官方 release 里的可执行文件（arm64 + x86_64 通用）：Intel runner 上 Homebrew 已不再提供
+      # 预编译包，brew install 要从源码编译，一次七八分钟
       - name: Install xcodegen
-        run: brew install xcodegen
+        run: |
+          set -euo pipefail
+          version=2.49.1
+          zip_dir="$RUNNER_TEMP/xcodegen-zip"
+          tool_dir="$RUNNER_TEMP/xcodegen"
+          mkdir -p "$zip_dir" "$tool_dir"
+          curl -fsSL "https://github.com/yonaskolb/XcodeGen/releases/download/$version/xcodegen.zip" -o "$zip_dir/xcodegen.zip"
+          unzip -q "$zip_dir/xcodegen.zip" -d "$tool_dir"
+          "$tool_dir/xcodegen/bin/xcodegen" --version
+          echo "$tool_dir/xcodegen/bin" >> "$GITHUB_PATH"
 
       - name: Generate Xcode project
         run: xcodegen generate
@@ -81,7 +92,7 @@ jobs:
               echo "::notice::${line:0:300}"
             done
 
-      # 全新的 DerivedData：不信任 runner 镜像里预热的模块缓存
+      # DerivedData 放在 runner 的临时目录里，每次都是全新的，构建之间互不影响
       - name: Build for iOS Simulator
         run: |
           set -o pipefail
@@ -92,6 +103,7 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$DERIVED" \
             CODE_SIGNING_ALLOWED=NO \
+            -IDEBuildingContinueBuildingAfterErrors=YES \
             2>&1 | tee /tmp/xcodebuild-sim.log | tail -n 40
 
       - name: Build for iOS device (unsigned)
@@ -104,6 +116,7 @@ jobs:
             -destination 'generic/platform=iOS' \
             -derivedDataPath "$DERIVED" \
             CODE_SIGNING_ALLOWED=NO \
+            -IDEBuildingContinueBuildingAfterErrors=YES \
             2>&1 | tee /tmp/xcodebuild-device.log | tail -n 40
 
       - name: 失败摘要
@@ -123,7 +136,8 @@ jobs:
           done
           exit 0
 
-      # 每个步骤最多 10 条 notice，所以把上下文拼成几段长的：全部 error、出错文件用的 target / SDK、每个 error 前后几行
+      # 每个 error 的前后几行、出错文件用的 target / SDK、完整的那条编译命令。
+      # 每个步骤最多 10 条 notice，每条 notice 最多 4096 字符：所以把内容拼成几段长的，超长的行（编译命令）拆开续上
       - name: 错误上下文（写入 annotations）
         if: failure()
         run: |
@@ -135,22 +149,27 @@ jobs:
               echo "== flags used to compile the failing files =="
               for base in $(grep -oE "/[A-Za-z0-9_.-]+\.swift:[0-9]+:[0-9]+: error:" "$f" | sed -E 's#^/##; s#:[0-9]+:[0-9]+: error:$##' | sort -u); do
                 echo "-- $base"
-                grep -F -- "$base" "$f" | grep -oE -- "-target [^ ]+|-sdk /[^ ]+|-swift-version [^ ]+" | sort | uniq -c
+                grep -F -- "$base" "$f" | grep -oE -- "-target [^ ]+|-sdk [^ ]+|-swift-version [^ ]+|-Xfrontend [^ ]+( [^ ]+)?|-D [A-Za-z_]+" | sort | uniq -c
               done
-              echo "== context =="
-              grep -n -B 8 -A 6 -E " error:" "$f" | head -n 150
+              echo "== first failing compiler command =="
+              grep -A1 -E "^Failed frontend command:" "$f" | grep -v -E "^Failed frontend command:|^--$" | head -n 1
+              echo "== context (long lines cut) =="
+              grep -n -B 8 -A 6 -E " error:" "$f" | cut -c1-400 | head -n 150
             } | awk -v name="$(basename "$f")" '
+              function flush() { if (buf != "") { print "::notice::" name " | " buf; buf = "" } }
               {
                 line = $0
                 gsub(/%/, "%25", line)
                 gsub(/\r/, "", line)
-                if (length(buf) + length(line) + 3 > 3000) {
-                  print "::notice::" name " | " buf
-                  buf = ""
+                while (length(line) > 2800) {
+                  flush()
+                  print "::notice::" name " | " substr(line, 1, 2800) " …(续)"
+                  line = substr(line, 2801)
                 }
+                if (length(buf) + length(line) + 3 > 3300) flush()
                 buf = (buf == "" ? line : buf " || " line)
               }
-              END { if (buf != "") print "::notice::" name " | " buf }'
+              END { flush() }'
           done
           exit 0
 
