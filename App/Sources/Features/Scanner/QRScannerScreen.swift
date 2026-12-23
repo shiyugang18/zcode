@@ -186,11 +186,18 @@ struct QRScannerScreen: View {
     }
 
     /// 相册里的截图：识别到合法的远控链接就连接，识别不到就提示换一张。
+    ///
+    /// PhotosPicker / PhotosPickerItem 放在 PhotosUI 与 SwiftUI 的交叉导入 overlay 里，
+    /// 所以这个文件两者都要 import；只 import PhotosUI 会报“找不到类型”。
     private func importPhoto(_ item: PhotosPickerItem?) {
         guard let item else { return }
         isDecodingPhoto = true
         Task { @MainActor in
-            let code = await QRDecoder.decode(item)
+            let data = try? await item.loadTransferable(type: Data.self)
+            var code: String?
+            if let data = data {
+                code = await QRDecoder.decode(data)
+            }
             isDecodingPhoto = false
             selectedPhoto = nil      // 清掉选择，同一张图下次还能重新选
             if let code {

@@ -152,6 +152,10 @@ OAuth 的回调地址在页面代码里是写死的 `https://zcode.z.ai/remote/v
 
 类型检查和链接只能靠 CI。
 
+踩过的一个坑：`PhotosPicker` / `PhotosPickerItem` 这套 SwiftUI 风格的 API 放在 SDK 的交叉导入 overlay 里
+（`PhotosUI.swiftcrossimport`），**同一个文件**必须同时 `import PhotosUI` 和 `import SwiftUI` 才可见。
+只 import 其中一个会报 `cannot find type 'PhotosPickerItem' in scope`，而文档上只写着它属于 PhotosUI。
+
 ```bash
 node Scripts/make-icon.js     # 重新生成图标
 ```
