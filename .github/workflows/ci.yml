@@ -47,6 +47,8 @@ jobs:
     name: Xcode Build (iOS)
     runs-on: macos-15-intel
     needs: core-tests
+    env:
+      DERIVED: ${{ runner.temp }}/DerivedData
     steps:
       - uses: actions/checkout@v5
 
@@ -56,6 +58,19 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate
 
+      # job 日志匿名读不到，环境信息写成 notice 标注，方便在仓库外定位“是环境问题还是代码问题”
+      - name: 环境信息（写入 annotations）
+        run: |
+          {
+            xcodebuild -version
+            echo "xcode-select: $(xcode-select -p)"
+            echo "iOS Simulator SDK: $(xcrun --sdk iphonesimulator --show-sdk-version)"
+            swift --version | head -n 1
+          } | while IFS= read -r line; do
+            echo "::notice::${line:0:300}"
+          done
+
+      # 全新的 DerivedData：不信任 runner 镜像里预热的模块缓存
       - name: Build for iOS Simulator
         run: |
           set -o pipefail
@@ -63,6 +78,7 @@ jobs:
             -project ZCodeRemote.xcodeproj \
             -scheme ZCodeRemote \
             -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$DERIVED" \
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee /tmp/xcodebuild-sim.log | tail -n 40
 
@@ -73,6 +89,7 @@ jobs:
             -project ZCodeRemote.xcodeproj \
             -scheme ZCodeRemote \
             -destination 'generic/platform=iOS' \
+            -derivedDataPath "$DERIVED" \
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee /tmp/xcodebuild-device.log | tail -n 40
 
@@ -93,12 +110,25 @@ jobs:
           done
           exit 0
 
+      # 每个 error 前后各几行：报错是哪个 target / SDK / 文件在编译时产生的
+      - name: 错误上下文（写入 annotations）
+        if: failure()
+        run: |
+          for f in /tmp/xcodebuild-sim.log /tmp/xcodebuild-device.log; do
+            [ -f "$f" ] || continue
+            { grep -E "IPHONEOS_DEPLOYMENT_TARGET|SDKROOT =|SWIFT_VERSION" "$f" | sort -u | head -n 6; grep -n -B 6 -A 3 -E " error:" "$f" | head -n 60; } \
+              | while IFS= read -r line; do
+                echo "::notice::$(basename "$f") | ${line:0:700}"
+              done
+          done
+          exit 0
+
       # 未签名真机包：Sideloadly / AltStore / 爱思助手 等工具可直接重签安装
       - name: 打包真机 unsigned IPA
         run: |
-          APP=$(find ~/Library/Developer/Xcode/DerivedData -type d -name "ZCodeRemote.app" -path "*-iphoneos*" | head -n 1)
+          APP="$DERIVED/Build/Products/Debug-iphoneos/ZCodeRemote.app"
           echo "找到 APP: $APP"
-          [ -n "$APP" ] || { echo "未找到 iphoneos ZCodeRemote.app"; exit 1; }
+          [ -d "$APP" ] || { echo "未找到 iphoneos ZCodeRemote.app"; find "$DERIVED/Build/Products" -maxdepth 2 || true; exit 1; }
           mkdir -p ipa-tmp/Payload
           cp -R "$APP" ipa-tmp/Payload/
           cd ipa-tmp && zip -qry ../ZCodeRemote-unsigned.ipa Payload && cd ..
@@ -115,6 +145,5 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: ZCodeRemote-simulator-build
-          path: |
-            ~/Library/Developer/Xcode/DerivedData/**/Build/Products/Debug-iphonesimulator/ZCodeRemote.app
+          path: ${{ runner.temp }}/DerivedData/Build/Products/Debug-iphonesimulator/ZCodeRemote.app
           if-no-files-found: warn
