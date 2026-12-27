@@ -14,12 +14,16 @@
   <a href="https://github.com/shiyugang18/zcode/actions/workflows/ci.yml">
     <img src="https://github.com/shiyugang18/zcode/actions/workflows/ci.yml/badge.svg" alt="iOS CI" />
   </a>
+  <a href="https://github.com/shiyugang18/zcode/releases">
+    <img src="https://img.shields.io/github/v/release/shiyugang18/zcode?include_prereleases&label=Release&color=blue&style=flat-square" alt="GitHub Release" />
+  </a>
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="MIT License" />
   </a>
 </p>
 
 <p>
+  <a href="#-界面预览">界面预览</a> ·
   <a href="#-核心特性">核心特性</a> ·
   <a href="#-快速开始">快速开始</a> ·
   <a href="#-构建与安装">构建与安装</a> ·
@@ -31,6 +35,30 @@
 
 > [!NOTE]
 > **Zcode Mobile** 是独立开发的开源第三方移动客户端，需配合桌面端 **ZCode** 的「远程控制」功能使用，并非 ZCode / Z.ai 官方产品。
+
+---
+
+## 📱 界面预览
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/home-connect.jpg" width="240" alt="工作区连接首页" />
+      <br />
+      <sub><b>工作区连接首页</b><br />扫码连接、相册导入与已配对设备快捷进入</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/workspace-fullscreen.png" width="240" alt="全屏工作区" />
+      <br />
+      <sub><b>全屏工作区</b><br />隐藏顶部栏的沉浸式视图与右侧可拖动悬浮 <code>+</code></sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/floating-menu.png" width="240" alt="悬浮快捷菜单" />
+      <br />
+      <sub><b>悬浮快捷菜单</b><br />一键切换会话列表、扫码、刷新、设置或断开</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
@@ -90,15 +118,30 @@ open ZCodeMobileApp.xcodeproj
 2. 如需自定义包名，可修改 [project.yml](project.yml) 中的 `PRODUCT_BUNDLE_IDENTIFIER`（当前为 `com.zcode.mobile.ios`）后重新执行 `xcodegen generate`。
 3. 连接 iPhone，按 `⌘R` 运行安装。
 
-### 方式二：GitHub Actions 云构建（无需 Mac）
+### 方式二：直接下载 GitHub Releases 产物（无需 Mac）
 
-仓库已内置 [.github/workflows/ci.yml](.github/workflows/ci.yml)，在 `push`、`pull_request` 或手动触发 `workflow_dispatch` 时自动执行：
+前往 [GitHub Releases](https://github.com/shiyugang18/zcode/releases) 下载对应版本产物：
 
-1. 运行 `ZCodeRemoteCore` 核心包单元测试；
-2. 使用 `XcodeGen` 生成工程并验证 iOS 模拟器构建；
-3. 编译未签名真机 `.app` 并打包上传为 artifact **`ZCodeMobileApp-device-ipa`**。
+| 产物文件 | 说明 |
+| --- | --- |
+| `ZCodeMobileApp-vX.Y.Z-unsigned.ipa` | Release 配置编译的真机未签名安装包，可使用 **AltStore / SideStore / Sideloadly / 爱思助手** 重签安装（支持 TrollStore 的设备可直接安装） |
+| `ZCodeMobileApp-vX.Y.Z-iOS-Simulator.app.zip` | Release 配置编译的 iOS 模拟器应用包，解压后可直接拖入 Xcode Simulator 体验 |
+| `ZCodeMobileApp-vX.Y.Z-dSYMs.zip` | Release 调试符号表，用于崩溃日志符号化分析 |
+| `SHA256SUMS.txt` | 全部产物的 SHA-256 校验和 |
 
-下载未签名 IPA 后，可使用 AltStore / Sideloadly / 爱思助手等工具自行签名安装到手机。
+### 方式三：GitHub Actions CI 与自动发版
+
+- **日常 CI**（[.github/workflows/ci.yml](.github/workflows/ci.yml)）：在 `push`、`pull_request` 或手动触发时自动运行：
+  1. 执行 `ZCodeRemoteCore` 核心包单元测试；
+  2. 通过共享 Action 安装 XcodeGen 并生成工程；
+  3. 验证 iOS Simulator（Debug）构建与 iOS 真机未签名 Release 构建；
+  4. 调用 [Scripts/package-ipa.sh](Scripts/package-ipa.sh) 打包并校验 `arm64` 架构与 `Info.plist`，上传 **`ZCodeMobileApp-device-ipa`**（含 `SHA256SUMS.txt`）与 **`ZCodeMobileApp-simulator-build`** 产物。
+- **正式发版**（[.github/workflows/release.yml](.github/workflows/release.yml)）：推送 `v*` 语义化标签（如 `v1.0.0`、`v1.1.0-beta.1`）或在 Actions 页面手动运行 **Release iOS**，会自动注入版本号与递增 Build 号、跑完测试、构建全套 Release 产物并发布到 GitHub Releases：
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
 
 ### 重新生成 App 图标
 
@@ -149,8 +192,16 @@ node Scripts/make-icon.js
 │   ├── Support/                        # 主题规范、双语、Vision 二维码解析、震感、Safari/分享
 │   └── Resources/Assets.xcassets/      # AppIcon、AccentColor、LaunchBackground
 ├── Packages/ZCodeRemoteCore/           # 纯 Swift 核心包：链接解析、导航决策、主题映射 + 单元测试
-├── Scripts/make-icon.js                # 零依赖 1024×1024 AppIcon 生成脚本
-└── .github/workflows/ci.yml            # GitHub Actions 自动化测试与 IPA 打包
+├── Scripts/
+│   ├── make-icon.js                    # 零依赖 1024×1024 AppIcon 生成脚本
+│   └── package-ipa.sh                  # 未签名 IPA 打包、架构与 Info.plist 校验脚本
+├── docs/screenshots/                   # README 界面预览截图
+└── .github/
+    ├── actions/setup-xcodegen/         # 共享 XcodeGen 安装 Composite Action
+    ├── release.yml                     # GitHub Release 自动变更日志分类配置
+    └── workflows/
+        ├── ci.yml                      # GitHub Actions 自动化测试与 Release IPA 构建
+        └── release.yml                 # Tag / 手动触发的 GitHub Releases 自动发版流程
 ```
 
 ### 运行单元测试
