@@ -1,161 +1,210 @@
-# ZCode Remote for iOS
+<div align="center">
 
-把 ZCode 官方的 Web 远程控制页面（`https://zcode.z.ai/remote/v4`）内嵌进一个原生 iOS 外壳，
-用手机控制电脑上的 ZCode。
+<img src="App/Sources/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png" width="112" height="112" alt="Zcode Mobile Icon" />
 
-## 为什么内嵌 H5 而不是原生重写
+# Zcode Mobile
 
-远控页面的三样核心能力都不适合在原生层复刻：
+**面向桌面端 ZCode 工作区的开源 iOS 客户端**
+*An open-source iOS client for the ZCode desktop workspace.*
 
-| 能力 | 页面里的做法 | 原生重写的代价 |
-| --- | --- | --- |
-| 登录 | `location.assign` 跳到 chat.z.ai 做 OAuth，回调到 `/remote/v4` | 要自己接 OAuth，拿账号 JWT |
-| 配对 | 中继 WebSocket `wss://zcode.z.ai/api/v1/remote/ws2`，`auth_init` → `pair_status_ack: matched` | 协议一变就得跟着改 |
-| 收发 | 中继上跑 RPC 分帧 | 同上 |
+<p>
+  <img src="https://img.shields.io/badge/Platform-iOS%2016.0%2B-0A84FF?style=flat-square&logo=apple&logoColor=white" alt="iOS 16.0+" />
+  <img src="https://img.shields.io/badge/Swift-5%20%7C%20SwiftUI-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift 5 | SwiftUI" />
+  <img src="https://img.shields.io/badge/Device-iPhone%20%26%20iPad-34C759?style=flat-square" alt="iPhone & iPad" />
+  <a href="https://github.com/shiyugang18/zcode/actions/workflows/ci.yml">
+    <img src="https://github.com/shiyugang18/zcode/actions/workflows/ci.yml/badge.svg" alt="iOS CI" />
+  </a>
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="MIT License" />
+  </a>
+</p>
 
-内嵌之后这些全部沿用页面现有逻辑，官方升级页面即自动获得新能力；原生层只做手机端该做的事。
+<p>
+  <a href="#-核心特性">核心特性</a> ·
+  <a href="#-快速开始">快速开始</a> ·
+  <a href="#-构建与安装">构建与安装</a> ·
+  <a href="#-架构与目录">架构与目录</a> ·
+  <a href="#-常见问题">常见问题</a>
+</p>
 
-## 功能
+</div>
 
-- **内嵌官方远控页面**，登录态、已配对设备持久保存（`WKWebsiteDataStore.default()`）
-- **扫码连接电脑**：对着桌面端 ZCode「远程控制」里的二维码扫一下即可；不方便用摄像头对准时，
-  可以从相册里选一张带二维码的截图（Vision 在设备上识别，不上传），也支持手动粘贴链接
-- **记住上次的设备**，冷启动直达；菜单里可回到设备列表换一台电脑
-- **全屏模式**（菜单里开启）：隐藏原生工具栏，右侧边缘只留一个淡色悬浮按钮，
-  点开有刷新 / 返回 / 扫码 / 设置，把屏幕尽量让给工作区
-- **主题跟随页面**：读取页面的 `zcode-theme`，原生工具栏 / 设置页同步深浅色，启动首帧不闪白
-- **文件下载**：网页下载的文件走系统分享面板（存储到“文件” / AirDrop）
-- **外链分流**：在远控页面里点开的文档、社区等链接用应用内浏览器打开，点“完成”即回，
-  App 不退后台、远控连接不断；登录链路上的跨域跳转留在应用内，否则登录态拿不回来。
-  页面内整页跳到别处（分享页等）时，工具栏出现返回键，左边缘右滑也可返回
-- **JS 对话框**：`alert / confirm / prompt` 转成原生弹窗（WKWebView 默认不弹）
-- 断网横幅、首屏加载失败整页重试、Toast
-- **应用锁**：退后台再回来需要 Face ID / Touch ID / 密码（可选，默认关）
-- 屏幕常亮（可选）
-- 深链：`zcode-remote://open?url=<encoded 远控链接>`
+> [!NOTE]
+> **Zcode Mobile** 是独立开发的开源第三方移动客户端，需配合桌面端 **ZCode** 的「远程控制」功能使用，并非 ZCode / Z.ai 官方产品。
 
-## 目录结构
+---
 
-```
-project.yml                  # XcodeGen 配置（Info.plist 由它生成到 Config/，已 gitignore）
-App/Sources/
-  ZCodeRemoteApp.swift       # 入口
-  App/                       # 组装根、根视图、默认设备链接
-  Web/                       # WKWebView 状态模型、导航/弹窗/下载代理
-  Features/                  # 工具栏与全屏悬浮控件、扫码（含相册导入）、设置、诊断、应用锁、错误页
-  Platform/                  # 偏好、网络监听、应用锁
-  Support/                   # 双语、震感、分享面板、原生弹窗、应用内浏览器
-  Resources/                 # Assets.xcassets（图标、强调色、启动底色）
-Packages/ZCodeRemoteCore/    # 纯逻辑：远控链接解析 + 导航分类（含单元测试）
-Scripts/make-icon.js         # 生成图标（零依赖，node Scripts/make-icon.js）
-.github/workflows/ci.yml     # 云构建
-```
+## ✨ 核心特性
 
-## 构建与安装
+### 沉浸式移动端工作区
+- **全屏工作区 + 可拖动悬浮控制**：连接后默认隐藏顶部工具栏，把整块屏幕留给任务与代码输出；屏幕边缘提供半透明磨砂 **`+`** 悬浮按钮，支持全屏自由拖动、松手自动吸附到左/右边缘并记忆位置，轻点即可展开「会话列表 / 扫码连接 / 刷新 / 连接设置 / 断开连接」菜单。
+- **精致深色视觉与中英双语**：深曜石环境光画布、青蓝渐变主操作区、居中磨砂「连接设置」浮层，支持在首页通过 `Language / 语言` 实时切换简体中文、English 或跟随系统。
+- **iPhone & iPad 自适应**：针对紧凑屏与宽屏均做了布局适配。
 
-要求 iOS 16+。
+### 便捷配对与快捷重连
+- **三种连接方式**：
+  - **相机扫码**：全屏通透取景框与动态青光扫描线，对准桌面端 ZCode 二维码秒连。
+  - **相册导入**：直接选择带二维码的截图，基于 Apple `Vision` 框架在设备本地离线识别，不上传任何图片。
+  - **手动连接**：在「连接设置」浮层中一键粘贴或编辑远控链接。
+- **快捷重连与刷新保护**：
+  - 自动记住已配对设备，冷启动直达上次工作区；主动断开后仍会在首页保留 **「快捷进入」** 卡片，下次轻点即可重连。
+  - 针对官方 Web 页面加载后通过 `history.replaceState` 清除 URL 参数的行为做了保护：原生层独立保存完整设备链接，点击刷新时自动以完整参数重载，避免误触发「连接参数缺失」报错。
 
-### 方式 A：Mac 本地构建（推荐，可直接真机安装）
+### 原生体验与安全隐私
+- **完整登录链路**：直接加载官方远控域名（`https://zcode.z.ai/remote/v4`），使用持久化 `WKWebsiteDataStore`，OAuth 授权与中继配对全部在应用内完成，不丢失 `state` 与登录态。
+- **智能外链与下载**：页面内打开的文档/社区外链通过应用内 `SFSafariViewController` 浏览，不切后台、不断连；文件下载完成后自动拉起系统分享面板（存储到“文件” / AirDrop）。
+- **实用增强**：支持 Face ID / Touch ID / 密码应用锁、屏幕常亮（盯长任务不自动息屏）、断网横幅、深链唤起（`zcode-remote://open?url=...`）以及脱敏的本地诊断日志。
+
+---
+
+## 🚀 快速开始
+
+1. 在电脑上打开桌面端 **ZCode**，进入 **「远程控制 / Remote Control」** 生成连接二维码。
+2. 在手机上打开 **Zcode Mobile**：
+   - 点击 **「扫描二维码连接」** 对准屏幕扫码；或
+   - 点击 **「相册导入」** 选择已保存的二维码截图；或
+   - 点击左下角设置按钮在 **「连接设置」** 中粘贴远控链接。
+3. 首次使用会跳转到官方登录页，请**选择与桌面端相同的登录平台和账号**（Z.ai 全球 / Z.ai 中国 / BigModel 中国）。
+4. 连接成功后即可进入全屏工作区；下次打开 App 自动恢复连接，或通过首页 **「快捷进入」** 卡片一键直达。
+
+---
+
+## 🛠️ 构建与安装
+
+环境要求：**iOS 16.0+**，**Xcode 15+**。
+
+### 方式一：Mac 本地构建（推荐）
 
 ```bash
-brew install xcodegen        # 只需一次
-xcodegen generate            # 生成 ZCodeRemote.xcodeproj 与 Config/ZCodeRemote-Info.plist
+# 1. 安装 XcodeGen（只需一次）
+brew install xcodegen
+
+# 2. 生成 Xcode 工程与 Info.plist
+xcodegen generate
+
+# 3. 打开工程
 open ZCodeRemote.xcodeproj
 ```
 
-1. 选中 `ZCodeRemote` target → Signing & Capabilities → 选择你的 **Personal Team**（免费 Apple ID 即可）。
-   `project.yml` 里 `DEVELOPMENT_TEAM` 沿用了 TypeFree-iOS 的团队，换机器的话改成自己的。
-2. 数据线连上 iPhone，Cmd+R。
+1. 在 Xcode 中选中 `ZCodeRemote` target → **Signing & Capabilities**，将 **Team** 改为你自己的 Apple Developer 团队（免费个人 Apple ID 即可）。
+2. 如需自定义包名，可修改 [project.yml](project.yml) 中的 `PRODUCT_BUNDLE_IDENTIFIER`（当前为 `com.zcode.mobile.ios`）后重新执行 `xcodegen generate`。
+3. 连接 iPhone，按 `⌘R` 运行安装。
 
-### 方式 B：GitHub Actions 云构建（无 Mac 也能持续验证）
+### 方式二：GitHub Actions 云构建（无需 Mac）
 
-推到 GitHub 后自动触发（`push` 到 main/master、`pull_request`，或手动 `workflow_dispatch`）：
+仓库已内置 [.github/workflows/ci.yml](.github/workflows/ci.yml)，在 `push`、`pull_request` 或手动触发 `workflow_dispatch` 时自动执行：
 
-1. `swift test` 跑核心包的单元测试；
-2. `xcodegen generate` 后分别做模拟器构建和真机（未签名）构建；
-3. 打包出未签名 IPA，上传为 artifact `ZCodeRemote-device-ipa`。
+1. 运行 `ZCodeRemoteCore` 核心包单元测试；
+2. 使用 `XcodeGen` 生成工程并验证 iOS 模拟器构建；
+3. 编译未签名真机 `.app` 并打包上传为 artifact **`ZCodeRemote-device-ipa`**。
 
-未签名 IPA 可用 Sideloadly / AltStore / 爱思助手等工具重签安装。
+下载未签名 IPA 后，可使用 AltStore / Sideloadly / 爱思助手等工具自行签名安装到手机。
 
-```bash
-git init && git add -A && git commit -m "init"
-gh repo create zcode-remote-ios --private --source=. --push
-```
+### 重新生成 App 图标
 
-## 首次使用
-
-1. 首次启动会打开 `DefaultRemote.swift` 里写死的设备链接（当前是 `DESKTOP-GA39INA` 那一台），
-   换电脑的话改成你自己的二维码链接，或直接点右上角扫码。
-2. 页面会要求登录，**选和电脑端相同的登录平台**，用同一个账号。登录页有三个入口：
-   Z.ai（全球）、Z.ai（中国）、BigModel（中国）。智谱 Coding Plan 的账号选「连接 BigModel 继续使用」；
-   选错平台会提示设备不属于当前账号。中继会校验设备归属，这不是 App 能绕开的。
-3. 登录后即进入该电脑的工作区。
-
-## 登录是怎么走的
-
-登录由页面自己完成，原生层不参与，只保证这条路全程留在应用内：
-
-1. 打开远控页面，没有登录态时显示页面自带的登录页。
-2. 页面用 `location.assign` 跳到 `chat.z.ai/api/oauth/authorize`，再重定向到 `chat.z.ai/auth`。
-3. 在 `chat.z.ai/auth` 完成登录。手机验证码、密码、邮箱、两步验证、微信都是它自己的接口请求，
-   没有跳到第三方域名，也没有弹窗。
-4. 跳回 `zcode.z.ai/remote/v4?code=…&state=…`，页面校验 state、写入会话，回到原来的设备链接。
-5. 页面用会话换中继令牌，连上中继并发送 `auth_init` 配对。
-
-两端必须登录同一个 Z.ai 账号，中继会校验设备归属。桌面端二维码只是一条带 `sid` 的远控链接，
-不带任何凭证，所以“扫码”是选电脑，不是登录。
-
-以上是从远控页面和登录页（`prod-fe-1.2.110`）的代码里读出来的，没有在真机上验证过；
-Z.ai 改版后如有出入，以实际表现为准。
-
-## 和第三方 App「Zcode Mobile」的区别
-
-App Store 上的 [Zcode Mobile](https://apps.apple.com/tr/app/zcode-mobile/id6801154272) 是个人开发者的作品，
-同样是网页外壳，但它连的是桌面端的**局域网**服务，页面来源是 `http://192.168.x.x:端口`。它登不上，原因就在这里：
-
-OAuth 的回调地址在页面代码里是写死的 `https://zcode.z.ai/remote/v4`。从局域网页面发起登录，
-授权完会被送回官方域名，而登录前保存的防伪 state 存在局域网来源的本地存储里——官方域名这边找不到它，
-页面只能报“登录失败，授权流程未完成”。
-
-本 App 加载的就是官方域名下的页面，state 的存取在同一个来源，结构上没有这个问题。代价是必须联网，
-不能像它那样在局域网内直连。
-
-## 注意事项
-
-- **后台挂起**：iOS 会在退后台几秒后挂起 App，WebSocket 随之断开；回到前台页面会自己重连
-  （页面有 `visibilitychange` 处理）。如果回来看见“正在重连”，等一两秒即可。
-- **二维码会失效**：桌面端重新生成二维码后，旧链接会提示“链接已失效”，在 App 里重新扫一次。
-- **键盘**：交给 WKWebView 自己处理，和 Safari 一致（布局视口不变，把聚焦的输入框滚到键盘上方）；
-  SwiftUI 这边对内容区 `ignoresSafeArea(.keyboard)`。页面是按手机 Safari 的行为开发的，这样最不容易出偏差。
-  真机上如果输入框仍被键盘遮住，请反馈——这块没法在 Windows 上验证。
-- **应用锁**走的是 `deviceOwnerAuthentication`（生物识别失败自动回退到密码），不会把人锁死；
-  设备没设密码时该开关不可用。
-- **先 `window.open()` 再赋值 `location` 的链接不会打开**（bundle 里终端输出中的链接是这种写法）。
-  这类请求的首个地址是 `about:blank`，载入主视图会让应用白屏，所以一律忽略。真机遇到再说。
-- **离开当前页面的判定**只看一件事：在应用页面里、用户主动点开的、不属于应用本体的链接。
-  正停在登录授权页时任何跳转都留在应用内——防止 Z.ai 哪天把登录按钮改成普通链接后登录被打断。
-
-## 开发说明
-
-本项目是在 Windows 上写的，**本机没有 Swift 工具链，代码没有经过本地编译**。
-推送后的第一次 CI 运行才是第一次真正的编译；如果 Actions 里有 `error:`，
-把它贴回来即可继续修。
-
-提交前在本地做过的检查：
-
-| 检查 | 做了什么 |
-| --- | --- |
-| 语法解析 | 用 tree-sitter 的 Swift 语法解析全部 `.swift` 文件，无语法错误 |
-| 代理方法签名 | 对照 Apple 官方文档，逐个核对 `WKNavigationDelegate` / `WKUIDelegate` / `WKDownloadDelegate` / `AVCaptureMetadataOutputObjectsDelegate` 的方法签名。签名写错不会报编译错，方法只会永远不被调用 |
-| 链接解析逻辑 | `Packages/ZCodeRemoteCore` 带单元测试，CI 会先跑 |
-| 工程配置 | `project.yml` / `ci.yml` 结构校验，Assets 的 JSON 解析 |
-
-类型检查和链接只能靠 CI。
-
-踩过的一个坑：`PhotosPicker` / `PhotosPickerItem` 这套 SwiftUI 风格的 API 放在 SDK 的交叉导入 overlay 里
-（`PhotosUI.swiftcrossimport`），**同一个文件**必须同时 `import PhotosUI` 和 `import SwiftUI` 才可见。
-只 import 其中一个会报 `cannot find type 'PhotosPickerItem' in scope`，而文档上只写着它属于 PhotosUI。
+图标脚本零第三方依赖（Node.js 内置模块 + 3× 超采样抗锯齿 + SDF 矢量徽标渲染）：
 
 ```bash
-node Scripts/make-icon.js     # 重新生成图标
+node Scripts/make-icon.js
 ```
+
+---
+
+## 🏗️ 架构与目录
+
+### 为什么采用「原生外壳 + 官方 Web 远控」？
+
+| 能力 | 官方页面实现 | 本项目策略 |
+| --- | --- | --- |
+| 账号登录 | 跳转 `chat.z.ai` 完成 OAuth 并回调 `/remote/v4` | 原生 `WKWebView` 保留跨域登录链路，同源存取 `state` 与登录态 |
+| 设备配对与通信 | 中继 WebSocket + RPC 分帧 | 直接复用官方页面，桌面端与服务端升级后自动获得新能力 |
+| 移动端体验 | 扫码、相册识别、全屏悬浮交互、应用锁、常亮、下载分享 | 全部由 SwiftUI / UIKit 原生实现 |
+
+### 目录结构
+
+```text
+.
+├── project.yml                         # XcodeGen 工程定义（生成 .xcodeproj 与 Info.plist）
+├── App/Sources/
+│   ├── ZCodeRemoteApp.swift            # SwiftUI 应用入口与深链分发
+│   ├── App/
+│   │   ├── AppModel.swift              # 长生命周期对象组装根
+│   │   ├── RootView.swift              # 未连接首页 / 全屏工作区 / 浮层路由
+│   │   └── DefaultRemote.swift         # URL Scheme 定义
+│   ├── Features/
+│   │   ├── WorkspaceConnectView.swift  # 工作区连接首页（侧边栏、快捷进入、底部停靠栏）
+│   │   ├── ConnectionSettingsModal.swift # 居中磨砂「连接设置」浮层卡片
+│   │   ├── FloatingControls.swift      # 全屏可拖动 + 自动贴边悬浮「+」菜单
+│   │   ├── MainToolbar.swift           # 可选顶部固定工具栏
+│   │   ├── Scanner/                    # 全屏通透扫码页与 AVCapture 控制器
+│   │   ├── SettingsSheet.swift         # 语言、安全、显示、诊断与清除数据
+│   │   ├── LockScreenView.swift        # 生物识别/密码应用锁页面
+│   │   ├── FailureView.swift           # 首屏网络错误重试页
+│   │   └── DiagnosticsView.swift       # 本地脱敏诊断日志
+│   ├── Web/
+│   │   ├── RemoteWebModel.swift        # WKWebView 状态桥、参数保护刷新、主题同步
+│   │   ├── RemoteWebView.swift         # WKWebView SwiftUI 封装
+│   │   └── WebNavigationDelegate.swift # 导航分流、JS 弹窗转原生、文件下载
+│   ├── Platform/                       # 偏好与历史连接、网络监听、应用锁控制器
+│   ├── Support/                        # 主题规范、双语、Vision 二维码解析、震感、Safari/分享
+│   └── Resources/Assets.xcassets/      # AppIcon、AccentColor、LaunchBackground
+├── Packages/ZCodeRemoteCore/           # 纯 Swift 核心包：链接解析、导航决策、主题映射 + 单元测试
+├── Scripts/make-icon.js                # 零依赖 1024×1024 AppIcon 生成脚本
+└── .github/workflows/ci.yml            # GitHub Actions 自动化测试与 IPA 打包
+```
+
+### 运行单元测试
+
+核心纯逻辑独立封装在 `Packages/ZCodeRemoteCore` 中，不依赖 UIKit / WebKit，可在命令行直接运行：
+
+```bash
+swift test --package-path Packages/ZCodeRemoteCore
+```
+
+---
+
+## ❓ 常见问题
+
+<details>
+<summary><b>1. 登录后提示「设备不属于当前账号」怎么办？</b></summary>
+
+手机端与电脑端必须登录**同一个平台与同一个账号**。官方登录页包含 Z.ai（全球）、Z.ai（中国）、BigModel（中国）三个入口，例如智谱 Coding Plan 账号需选择「BigModel」入口登录。若选错平台，可在悬浮菜单 → 连接设置 → 应用偏好与诊断 →「退出登录并清除网站数据」后重新登录。
+</details>
+
+<details>
+<summary><b>2. 切到后台几秒后再回来显示「正在重连」正常吗？</b></summary>
+
+正常。iOS 会在应用进入后台后挂起网络连接，WebSocket 会随之断开；回到前台后页面会通过 `visibilitychange` 自动重连，通常等待 1～2 秒即可恢复。
+</details>
+
+<details>
+<summary><b>3. 提示「手机连接已失效」怎么办？</b></summary>
+
+当电脑端重新生成了远程控制二维码时，旧二维码中的 `sid` 会在服务端失效。点击右侧悬浮 **`+`** 菜单中的 **「扫码连接」** 重新扫一次桌面端新二维码即可，同设备的「快捷进入」记录也会自动更新。
+</details>
+
+<details>
+<summary><b>4. 隐私与数据安全如何保障？</b></summary>
+
+- 本应用没有任何自有后端服务器，不收集或上传任何聊天记录、账号信息与设备标识。
+- 相册二维码识别完全基于 iOS 本地 `Vision` 框架离线完成。
+- 诊断日志仅保存在内存里，且会自动脱敏所有 URL 参数值（不记录 `sid`、`code`、`state` 等敏感内容）。
+</details>
+
+---
+
+## 🤝 参与贡献
+
+欢迎提交 Issue 或 Pull Request 一起改进体验！
+
+1. Fork 本仓库并创建你的功能分支（`git checkout -b feat/your-feature`）
+2. 修改代码并确保核心测试通过（`swift test --package-path Packages/ZCodeRemoteCore`）
+3. 提交更改并发起 Pull Request
+
+## ⚠️ 免责声明
+
+本项目为社区开源的第三方客户端，仅作为 ZCode 官方 Web 远程控制页面的移动端原生封装，与 ZCode / Z.ai 官方无隶属关系。请仅在可信设备与可信网络环境下使用。
+
+## 📄 开源协议
+
+本项目基于 [MIT License](LICENSE) 开源。

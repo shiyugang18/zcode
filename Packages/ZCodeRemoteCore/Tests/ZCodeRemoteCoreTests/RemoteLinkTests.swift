@@ -50,13 +50,13 @@ final class RemoteLinkTests: XCTestCase {
     /// 桌面端 buildWebRemoteControlExternalQrUrl 的产出：sid / mid / name / app_version 四个参数。
     func testNormalizeAcceptsExactlyWhatTheDesktopQrEncodes() throws {
         let qr = url("https://zcode.z.ai/remote/v4?sid=d_LIVE&mid=8f14e45f-ceea-467a-9fc1-5a1d3b4c5e6f"
-                     + "&name=DESKTOP-GA39INA&app_version=4.2.1")
+                     + "&name=DESKTOP-DEMO&app_version=4.2.1")
         let result = try XCTUnwrap(RemoteLink.normalize(qr.absoluteString))
         let link = try XCTUnwrap(RemoteLink.DeviceLink(url: result))
         XCTAssertEqual(link.sid, "d_LIVE")
-        XCTAssertEqual(link.name, "DESKTOP-GA39INA")
+        XCTAssertEqual(link.name, "DESKTOP-DEMO")
         XCTAssertEqual(link.appVersion, "4.2.1")
-        XCTAssertEqual(RemoteLink.displayName(of: result), "DESKTOP-GA39INA")
+        XCTAssertEqual(RemoteLink.displayName(of: result), "DESKTOP-DEMO")
     }
 
     // MARK: - DeviceLink

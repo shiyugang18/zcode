@@ -16,8 +16,8 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     CODE_SIGN_STYLE: Automatic
-    # 沿用 TypeFree-iOS 的团队；换自己的 Apple Developer Team ID 即可
-    DEVELOPMENT_TEAM: 3734ZY43J2
+    # 本地真机安装时可在 Xcode 的 Signing & Capabilities 中选择自己的 Team，或取消下行注释填入 Team ID
+    # DEVELOPMENT_TEAM: YOUR_TEAM_ID
     MARKETING_VERSION: 1.0.0
     CURRENT_PROJECT_VERSION: 1
     ENABLE_USER_SCRIPT_SANDBOXING: NO
