@@ -53,6 +53,8 @@ targets:
         NSCameraUsageDescription: "扫码连接电脑端 ZCode 的远程控制二维码时需要使用相机。"
         NSPhotoLibraryUsageDescription: "在会话里发送图片时需要访问相册。"
         NSMicrophoneUsageDescription: "在会话里录制并发送视频时需要使用麦克风。"
+        # iOS 要求调用 Face ID 的 App 必须带这条说明，缺失时系统会直接终止 App（应用锁功能会用到）
+        NSFaceIDUsageDescription: "开启应用锁后，需要使用 Face ID 解锁应用。"
         ITSAppUsesNonExemptEncryption: false
         # 页面里的第三方链接（微信 / 支付宝 / 邮件 / 电话）交给系统打开
         LSApplicationQueriesSchemes:

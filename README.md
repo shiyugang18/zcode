@@ -242,6 +242,18 @@ swift test --package-path Packages/ZCodeRemoteCore
 - 诊断日志仅保存在内存里，且会自动脱敏所有 URL 参数值（不记录 `sid`、`code`、`state` 等敏感内容）。
 </details>
 
+<details>
+<summary><b>5. 没有 Mac，怎么安装 Releases 里的未签名 IPA？</b></summary>
+
+未签名 IPA 不能直接点开安装，需要用**你自己的 Apple ID（免费账号即可）重签**：
+
+- **Sideloadly**（[sideloadly.io](https://sideloadly.io)，Windows / macOS）：手机用数据线连上电脑，把 IPA 拖进窗口，输入 Apple ID 后点 **Start**。Windows 上请先从苹果官网安装 iTunes 与 iCloud（不要用微软商店版），否则会连接失败。
+- **AltStore**（[altstore.io](https://altstore.io)）：先把 AltStore 装到手机上，点 **My Apps → +** 选择 IPA；电脑上运行着 AltServer 时，会在同一 Wi-Fi 下自动续签。SideStore 的操作类似，但不需要常驻电脑。
+- **TrollStore**：仅支持部分旧系统（iOS 14.0 – 17.0），安装后无需签名、不会过期。
+
+用免费 Apple ID 签出的应用 **7 天到期**，到期后用同一个 Apple ID 重新签名即可，应用数据会保留；同一台设备最多同时侧载 3 个应用。安装后首次打开若提示「不受信任的开发者」，到 **设置 → 通用 → VPN 与设备管理** 里信任该证书即可。
+</details>
+
 ---
 
 ## 🤝 参与贡献
