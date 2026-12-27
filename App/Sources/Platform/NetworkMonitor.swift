@@ -7,7 +7,7 @@ final class NetworkMonitor: ObservableObject {
     @Published private(set) var isOnline = true
 
     private let monitor = NWPathMonitor()
-    private let queue = DispatchQueue(label: "app.zcoderemote.ios.network", qos: .utility)
+    private let queue = DispatchQueue(label: "com.zcode.mobile.ios.network", qos: .utility)
 
     init() {
         monitor.pathUpdateHandler = { [weak self] path in

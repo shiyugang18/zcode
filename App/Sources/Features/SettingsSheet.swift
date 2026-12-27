@@ -12,6 +12,32 @@ struct SettingsSheet: View {
         NavigationStack {
             Form {
                 Section {
+                    VStack(spacing: 10) {
+                        BrandTile(size: 64)
+                        Text(AppIdentity.name)
+                            .font(.title3.weight(.bold))
+                        Text(AppVersion.display)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .listRowBackground(Color.clear)
+                }
+
+                Section {
+                    Picker(selection: $settings.language) {
+                        ForEach(AppLanguage.allCases) { option in
+                            Text(option.displayName).tag(option)
+                        }
+                    } label: {
+                        Label("Language / 语言", systemImage: "globe")
+                    }
+                } header: {
+                    Text(tr("语言", "Language"))
+                }
+
+                Section {
                     Toggle(isOn: $settings.biometricLockEnabled) {
                         Label(tr("应用锁", "App Lock"), systemImage: "lock.shield")
                     }
@@ -27,19 +53,24 @@ struct SettingsSheet: View {
                     Toggle(isOn: $settings.keepScreenOn) {
                         Label(tr("屏幕常亮", "Keep Screen On"), systemImage: "sun.max")
                     }
+                    Toggle(isOn: $settings.showTopToolbar) {
+                        Label(tr("显示顶部固定工具栏", "Show Fixed Top Toolbar"), systemImage: "rectangle.topthird.inset.filled")
+                    }
                 } header: {
                     Text(tr("显示", "Display"))
                 } footer: {
-                    Text(tr("盯着任务输出的时候不会被自动锁屏打断。",
-                            "Prevents auto-lock while you watch task output."))
+                    Text(tr("关闭顶部工具栏时采用全屏工作区与右侧悬浮「+」菜单；开启屏幕常亮可防止查看任务输出时自动息屏。",
+                            "When the fixed top toolbar is off, a full-screen workspace with a right-edge floating menu is used."))
                 }
 
                 Section {
-                    Button {
-                        dismiss()
-                        web.openDeviceList()
-                    } label: {
-                        Label(tr("设备列表", "Device List"), systemImage: "desktopcomputer")
+                    if web.isConnected {
+                        Button {
+                            dismiss()
+                            web.disconnect()
+                        } label: {
+                            Label(tr("断开当前连接", "Disconnect Workspace"), systemImage: "rectangle.portrait.and.arrow.right")
+                        }
                     }
                     Button(role: .destructive) {
                         isConfirmingClear = true
@@ -62,14 +93,13 @@ struct SettingsSheet: View {
                     Link(destination: URL(string: "https://zcode.z.ai/docs")!) {
                         Label(tr("ZCode 文档", "ZCode Docs"), systemImage: "book")
                     }
-                    LabeledContent(tr("版本", "Version"), value: AppVersion.display)
                 } header: {
                     Text(tr("关于", "About"))
                 } footer: {
-                    Text(tr("ZCode Remote 是官方 Web 远程控制页面的原生外壳，"
-                            + "登录、配对与消息收发均在页面内完成。",
-                            "ZCode Remote is a native shell around the official web remote control page. "
-                            + "Sign-in, pairing and messaging all happen inside the page.")
+                    Text(tr("\(AppIdentity.name) 是面向桌面端 ZCode 工作区的第三方移动端客户端，"
+                            + "登录、配对与消息收发均在官方页面内完成。",
+                            "\(AppIdentity.name) is an independent third-party mobile client for the ZCode desktop workspace. "
+                            + "Sign-in, pairing and messaging all happen inside the official page.")
                          + tr("\n诊断信息只记录原生壳这边的导航和加载事件，不含参数值和登录内容。",
                               "\nDiagnostics only record navigation and loading events on the native side — "
                               + "no parameter values, no sign-in content."))

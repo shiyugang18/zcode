@@ -61,13 +61,14 @@ final class AppLockController: ObservableObject {
             do {
                 let success = try await context.evaluatePolicy(
                     .deviceOwnerAuthentication,
-                    localizedReason: tr("解锁 ZCode Remote", "Unlock ZCode Remote")
+                    localizedReason: tr("解锁 \(AppIdentity.name)", "Unlock \(AppIdentity.name)")
                 )
                 result = .success(success)
             } catch {
                 result = .failure(error)
             }
-            await MainActor.run { self?.finishAuthentication(result) }
+            guard let self else { return }
+            await MainActor.run { self.finishAuthentication(result) }
         }
     }
 

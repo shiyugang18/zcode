@@ -11,8 +11,8 @@ enum QRScannerError: Error, LocalizedError {
         case .cameraUnavailable:
             return tr("当前设备没有可用的相机。", "No camera is available on this device.")
         case .permissionDenied:
-            return tr("ZCode Remote 没有相机权限，请在系统设置中开启后重试。",
-                      "ZCode Remote has no camera access. Enable it in Settings and try again.")
+            return tr("\(AppIdentity.name) 没有相机权限，请在系统设置中开启后重试。",
+                      "\(AppIdentity.name) has no camera access. Enable it in Settings and try again.")
         case .configurationFailed:
             return tr("相机启动失败，请重试。", "Failed to start the camera. Please try again.")
         }
@@ -29,7 +29,7 @@ final class QRScannerController: UIViewController, AVCaptureMetadataOutputObject
     weak var delegate: QRScannerControllerDelegate?
 
     private let session = AVCaptureSession()
-    private let sessionQueue = DispatchQueue(label: "app.zcoderemote.ios.scanner", qos: .userInitiated)
+    private let sessionQueue = DispatchQueue(label: "com.zcode.mobile.ios.scanner", qos: .userInitiated)
     private var previewLayer: AVCaptureVideoPreviewLayer?
     private var isConfigured = false
     private var hasDelivered = false

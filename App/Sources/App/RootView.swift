@@ -9,6 +9,7 @@ struct RootView: View {
     @ObservedObject var network: NetworkMonitor
 
     @State private var isScannerPresented = false
+    @State private var isConnectionSettingsPresented = false
 
     private var isShowingFailure: Bool {
         if case .failed = web.phase {
@@ -19,69 +20,74 @@ struct RootView: View {
 
     var body: some View {
         ZStack {
-            Color(uiColor: .systemBackground).ignoresSafeArea()
-
-            VStack(spacing: 0) {
-                if !settings.isToolbarHidden {
-                    MainToolbar(
-                        web: web,
-                        settings: settings,
-                        onScan: { isScannerPresented = true },
-                        onSettings: { web.sheet = .settings }
-                    )
-                }
-                if case .failed(let message) = web.phase {
-                    FailureView(
-                        message: message,
-                        onRetry: { web.reload() },
-                        onOpenInSafari: { web.openInSafari() }
-                    )
-                } else {
-                    RemoteWebView(model: web)
-                }
+            if web.isConnected {
+                connectedWorkspace
+            } else {
+                WorkspaceConnectView(
+                    settings: settings,
+                    onScan: { isScannerPresented = true },
+                    onOpenConnectionSettings: presentConnectionSettings,
+                    onConnect: { web.open($0) },
+                    onStatusMessage: { web.showToast($0) }
+                )
             }
-            // 键盘交给 WKWebView 自己处理（和 Safari 一致：布局视口不变，把聚焦的输入框滚到键盘上方）。
-            // 页面是按手机 Safari 的行为开发的；如果让 SwiftUI 收缩安全区，网页重排的同时 WKWebView
-            // 也会按键盘高度滚一次，两边各让一步，内容反而被顶过头。
-            .ignoresSafeArea(.keyboard, edges: .bottom)
-            .safeAreaInset(edge: .top, spacing: 0) {
-                if !network.isOnline {
-                    OfflineBanner()
-                }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if !network.isOnline {
+                OfflineBanner()
             }
         }
         .animation(.easeInOut(duration: 0.2), value: web.toast)
+        .animation(.easeInOut(duration: 0.22), value: web.isConnected)
         .overlay(alignment: .bottom) {
             if let toast = web.toast {
                 ToastView(text: toast)
-                    .padding(.bottom, 16)
+                    .padding(.bottom, web.isConnected ? 20 : 152)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        // 全屏模式：工具栏隐藏后，右侧边缘留一个淡色悬浮按钮
-        .overlay(alignment: .trailing) {
-            if settings.isToolbarHidden, !isShowingFailure {
-                VStack(spacing: 0) {
-                    // 固定高度的间隔：用弹性 Spacer 的话两个 Spacer 会平分空间，按钮就跑到正中去了
-                    Spacer().frame(height: 140)
-                    FloatingControls(web: web, settings: settings, onScan: { isScannerPresented = true })
-                    Spacer(minLength: 0)
-                }
-                .padding(.trailing, 2)
+        // 全屏悬浮模式（默认开启，对齐 Zcode Mobile）：无顶栏，右侧边缘悬浮「+」可展开菜单
+        .overlay {
+            if web.isConnected, !settings.showTopToolbar, !isShowingFailure {
+                FloatingControls(
+                    web: web,
+                    settings: settings,
+                    onScan: { isScannerPresented = true },
+                    onConnectionSettings: presentConnectionSettings
+                )
             }
         }
-        // 应用锁盖在最上层；上锁时顺手收起已弹出的 sheet / 扫码页
+        // 居中磨砂「连接设置」浮层卡片（1:1 还原 Zcode Mobile）
+        .overlay {
+            if isConnectionSettingsPresented {
+                ConnectionSettingsModal(
+                    settings: settings,
+                    initialURLString: web.editableURLString,
+                    isConnected: web.isConnected,
+                    onScan: { isScannerPresented = true },
+                    onConnect: { web.open($0) },
+                    onDisconnect: { web.disconnect() },
+                    onOpenAppSettings: { web.sheet = .settings },
+                    onDismiss: dismissConnectionSettings
+                )
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                .zIndex(10)
+            }
+        }
+        // 应用锁盖在最上层；上锁时顺手收起已弹出的 sheet / 扫码页 / 浮层
         .overlay {
             if lock.isLocked {
                 LockScreenView(lock: lock)
+                    .zIndex(20)
             }
         }
         .onChange(of: lock.isLocked) { locked in
             guard locked else { return }
             isScannerPresented = false
+            isConnectionSettingsPresented = false
             web.sheet = nil
         }
-        .preferredColorScheme(web.isDarkTheme ? .dark : .light)
+        .preferredColorScheme(web.isConnected ? (web.isDarkTheme ? .dark : .light) : .dark)
         .sheet(item: $web.sheet) { sheet in
             switch sheet {
             case .settings:
@@ -98,6 +104,61 @@ struct RootView: View {
             }
         }
     }
+
+    private var connectedWorkspace: some View {
+        ZStack(alignment: .top) {
+            Color(uiColor: web.isDarkTheme ? .remoteDarkBackground : .remoteLightBackground)
+                .ignoresSafeArea()
+
+            VStack(spacing: 0) {
+                if settings.showTopToolbar {
+                    MainToolbar(
+                        web: web,
+                        settings: settings,
+                        onScan: { isScannerPresented = true },
+                        onConnectionSettings: presentConnectionSettings,
+                        onSettings: { web.sheet = .settings }
+                    )
+                }
+                if case .failed(let message) = web.phase {
+                    FailureView(
+                        message: message,
+                        onRetry: { web.reload() },
+                        onScan: { isScannerPresented = true },
+                        onDisconnect: { web.disconnect() },
+                        onOpenInSafari: { web.openInSafari() }
+                    )
+                } else {
+                    RemoteWebView(model: web)
+                }
+            }
+            // 键盘交给 WKWebView 自己处理（和 Safari 一致：布局视口不变，把聚焦的输入框滚到键盘上方）。
+            .ignoresSafeArea(.keyboard, edges: .bottom)
+
+            // 悬浮无顶栏模式下，顶部安全区边缘保留一条极细的 2pt 加载进度条
+            if !settings.showTopToolbar, web.phase == .loading {
+                GeometryReader { proxy in
+                    Capsule()
+                        .fill(Theme.accent)
+                        .frame(width: max(proxy.size.width * web.progress, 12), height: 2)
+                }
+                .frame(height: 2)
+                .allowsHitTesting(false)
+            }
+        }
+    }
+
+    private func presentConnectionSettings() {
+        withAnimation(.easeOut(duration: 0.2)) {
+            isConnectionSettingsPresented = true
+        }
+    }
+
+    private func dismissConnectionSettings() {
+        withAnimation(.easeOut(duration: 0.18)) {
+            isConnectionSettingsPresented = false
+        }
+    }
 }
 
 struct ToastView: View {
@@ -106,11 +167,15 @@ struct ToastView: View {
     var body: some View {
         Text(text)
             .font(.footnote.weight(.medium))
+            .foregroundStyle(.white)
             .lineLimit(2)
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
-            .background(.regularMaterial, in: Capsule())
-            .shadow(radius: 6, y: 2)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(
+                Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+            )
+            .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
     }
 }
 
