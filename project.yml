@@ -1,4 +1,4 @@
-name: ZCodeRemote
+name: ZCodeMobileApp
 options:
   bundleIdPrefix: com.zcode.mobile
   # 默认生成的工程格式（xcode16_0）只有 Xcode 16+ 能打开；固定成 15 的格式，新版 Xcode 也能打开
@@ -24,7 +24,7 @@ settings:
     PRODUCT_NAME: "$(TARGET_NAME)"
 
 targets:
-  ZCodeRemote:
+  ZCodeMobileApp:
     type: application
     platform: iOS
     sources:
@@ -39,7 +39,7 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         SUPPORTS_MACCATALYST: NO
     info:
-      path: Config/ZCodeRemote-Info.plist
+      path: Config/ZCodeMobileApp-Info.plist
       properties:
         CFBundleDisplayName: Zcode Mobile
         CFBundleShortVersionString: $(MARKETING_VERSION)
@@ -68,9 +68,9 @@ targets:
               - zcode-remote
 
 schemes:
-  ZCodeRemote:
+  ZCodeMobileApp:
     build:
       targets:
-        ZCodeRemote: all
+        ZCodeMobileApp: all
     run:
       config: Debug

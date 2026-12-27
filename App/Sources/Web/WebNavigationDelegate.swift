@@ -229,7 +229,7 @@ final class WebNavigationDelegate: NSObject, WKNavigationDelegate, WKUIDelegate,
 enum DownloadStore {
     static var directory: URL {
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ZCodeRemoteDownloads", isDirectory: true)
+            .appendingPathComponent("ZCodeMobileDownloads", isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
     }
@@ -250,7 +250,7 @@ enum DownloadStore {
     /// 启动时清掉上次遗留的下载。
     static func purge() {
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ZCodeRemoteDownloads", isDirectory: true)
+            .appendingPathComponent("ZCodeMobileDownloads", isDirectory: true)
         try? FileManager.default.removeItem(at: url)
     }
 

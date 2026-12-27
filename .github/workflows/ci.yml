@@ -84,8 +84,8 @@ jobs:
       - name: 构建设置（写入 annotations）
         run: |
           xcodebuild -showBuildSettings \
-            -project ZCodeRemote.xcodeproj \
-            -scheme ZCodeRemote \
+            -project ZCodeMobileApp.xcodeproj \
+            -scheme ZCodeMobileApp \
             -destination 'generic/platform=iOS Simulator' \
             | grep -E "^[[:space:]]+(IPHONEOS_DEPLOYMENT_TARGET|SDKROOT|ARCHS|ONLY_ACTIVE_ARCH|SWIFT_VERSION|SWIFT_ENABLE_EXPLICIT_MODULES|SWIFT_STRICT_CONCURRENCY|CLANG_ENABLE_MODULES|DEVELOPMENT_TEAM) " \
             | while IFS= read -r line; do
@@ -98,8 +98,8 @@ jobs:
           set -o pipefail
           DERIVED="$RUNNER_TEMP/DerivedData"
           xcodebuild build \
-            -project ZCodeRemote.xcodeproj \
-            -scheme ZCodeRemote \
+            -project ZCodeMobileApp.xcodeproj \
+            -scheme ZCodeMobileApp \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$DERIVED" \
             CODE_SIGNING_ALLOWED=NO \
@@ -111,8 +111,8 @@ jobs:
           set -o pipefail
           DERIVED="$RUNNER_TEMP/DerivedData"
           xcodebuild build \
-            -project ZCodeRemote.xcodeproj \
-            -scheme ZCodeRemote \
+            -project ZCodeMobileApp.xcodeproj \
+            -scheme ZCodeMobileApp \
             -destination 'generic/platform=iOS' \
             -derivedDataPath "$DERIVED" \
             CODE_SIGNING_ALLOWED=NO \
@@ -177,24 +177,24 @@ jobs:
       - name: 打包真机 unsigned IPA
         run: |
           DERIVED="$RUNNER_TEMP/DerivedData"
-          APP="$DERIVED/Build/Products/Debug-iphoneos/ZCodeRemote.app"
+          APP="$DERIVED/Build/Products/Debug-iphoneos/ZCodeMobileApp.app"
           echo "找到 APP: $APP"
-          [ -d "$APP" ] || { echo "未找到 iphoneos ZCodeRemote.app"; find "$DERIVED/Build/Products" -maxdepth 2 || true; exit 1; }
+          [ -d "$APP" ] || { echo "未找到 iphoneos ZCodeMobileApp.app"; find "$DERIVED/Build/Products" -maxdepth 2 || true; exit 1; }
           mkdir -p ipa-tmp/Payload
           cp -R "$APP" ipa-tmp/Payload/
-          cd ipa-tmp && zip -qry ../ZCodeRemote-unsigned.ipa Payload && cd ..
-          ls -lh ZCodeRemote-unsigned.ipa
+          cd ipa-tmp && zip -qry ../ZCodeMobileApp-unsigned.ipa Payload && cd ..
+          ls -lh ZCodeMobileApp-unsigned.ipa
 
       - name: Upload device IPA artifact
         uses: actions/upload-artifact@v7
         with:
-          name: ZCodeRemote-device-ipa
-          path: ZCodeRemote-unsigned.ipa
+          name: ZCodeMobileApp-device-ipa
+          path: ZCodeMobileApp-unsigned.ipa
           if-no-files-found: error
 
       - name: Upload simulator app artifact
         uses: actions/upload-artifact@v7
         with:
-          name: ZCodeRemote-simulator-build
-          path: ${{ runner.temp }}/DerivedData/Build/Products/Debug-iphonesimulator/ZCodeRemote.app
+          name: ZCodeMobileApp-simulator-build
+          path: ${{ runner.temp }}/DerivedData/Build/Products/Debug-iphonesimulator/ZCodeMobileApp.app
           if-no-files-found: warn

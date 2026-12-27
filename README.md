@@ -11,8 +11,8 @@
   <img src="https://img.shields.io/badge/Platform-iOS%2016.0%2B-0A84FF?style=flat-square&logo=apple&logoColor=white" alt="iOS 16.0+" />
   <img src="https://img.shields.io/badge/Swift-5%20%7C%20SwiftUI-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift 5 | SwiftUI" />
   <img src="https://img.shields.io/badge/Device-iPhone%20%26%20iPad-34C759?style=flat-square" alt="iPhone & iPad" />
-  <a href="https://github.com/shiyugang18/zcode/actions/workflows/ci.yml">
-    <img src="https://github.com/shiyugang18/zcode/actions/workflows/ci.yml/badge.svg" alt="iOS CI" />
+  <a href="https://github.com/shiyugang18/ZCodeMobileApp/actions/workflows/ci.yml">
+    <img src="https://github.com/shiyugang18/ZCodeMobileApp/actions/workflows/ci.yml/badge.svg" alt="iOS CI" />
   </a>
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="MIT License" />
@@ -83,10 +83,10 @@ brew install xcodegen
 xcodegen generate
 
 # 3. 打开工程
-open ZCodeRemote.xcodeproj
+open ZCodeMobileApp.xcodeproj
 ```
 
-1. 在 Xcode 中选中 `ZCodeRemote` target → **Signing & Capabilities**，将 **Team** 改为你自己的 Apple Developer 团队（免费个人 Apple ID 即可）。
+1. 在 Xcode 中选中 `ZCodeMobileApp` target → **Signing & Capabilities**，将 **Team** 改为你自己的 Apple Developer 团队（免费个人 Apple ID 即可）。
 2. 如需自定义包名，可修改 [project.yml](project.yml) 中的 `PRODUCT_BUNDLE_IDENTIFIER`（当前为 `com.zcode.mobile.ios`）后重新执行 `xcodegen generate`。
 3. 连接 iPhone，按 `⌘R` 运行安装。
 
@@ -96,7 +96,7 @@ open ZCodeRemote.xcodeproj
 
 1. 运行 `ZCodeRemoteCore` 核心包单元测试；
 2. 使用 `XcodeGen` 生成工程并验证 iOS 模拟器构建；
-3. 编译未签名真机 `.app` 并打包上传为 artifact **`ZCodeRemote-device-ipa`**。
+3. 编译未签名真机 `.app` 并打包上传为 artifact **`ZCodeMobileApp-device-ipa`**。
 
 下载未签名 IPA 后，可使用 AltStore / Sideloadly / 爱思助手等工具自行签名安装到手机。
 
@@ -126,7 +126,7 @@ node Scripts/make-icon.js
 .
 ├── project.yml                         # XcodeGen 工程定义（生成 .xcodeproj 与 Info.plist）
 ├── App/Sources/
-│   ├── ZCodeRemoteApp.swift            # SwiftUI 应用入口与深链分发
+│   ├── ZCodeMobileApp.swift            # SwiftUI 应用入口与深链分发
 │   ├── App/
 │   │   ├── AppModel.swift              # 长生命周期对象组装根
 │   │   ├── RootView.swift              # 未连接首页 / 全屏工作区 / 浮层路由

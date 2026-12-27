@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct ZCodeRemoteApp: App {
+struct ZCodeMobileApp: App {
     @StateObject private var appModel = AppModel()
     @Environment(\.scenePhase) private var scenePhase
 
