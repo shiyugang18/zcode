@@ -18,4 +18,6 @@ Packages/**/Package.resolved
 # Others
 *.log
 build/
+dist/
+release-assets/
 Config/

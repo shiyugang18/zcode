@@ -1,0 +1,34 @@
+name: Setup XcodeGen
+description: Download and install the universal XcodeGen binary from official GitHub Releases (fast on Intel & Apple Silicon macOS runners)
+
+inputs:
+  version:
+    description: XcodeGen release version to install
+    required: false
+    default: "2.49.1"
+
+runs:
+  using: composite
+  steps:
+    - name: Install XcodeGen
+      shell: bash
+      env:
+        XCODEGEN_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        tool_dir="$RUNNER_TEMP/xcodegen-$XCODEGEN_VERSION"
+        bin_dir="$tool_dir/xcodegen/bin"
+
+        if [ ! -x "$bin_dir/xcodegen" ]; then
+          zip_file="$RUNNER_TEMP/xcodegen-$XCODEGEN_VERSION.zip"
+          rm -rf "$tool_dir"
+          mkdir -p "$tool_dir"
+          curl -fsSL --retry 3 --retry-delay 2 \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip" \
+            -o "$zip_file"
+          unzip -q "$zip_file" -d "$tool_dir"
+          rm -f "$zip_file"
+        fi
+
+        "$bin_dir/xcodegen" --version
+        echo "$bin_dir" >> "$GITHUB_PATH"

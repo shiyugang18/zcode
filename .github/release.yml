@@ -1,0 +1,28 @@
+changelog:
+  exclude:
+    labels:
+      - ignore-for-release
+    authors:
+      - dependabot
+  categories:
+    - title: "✨ 新特性 / Features"
+      labels:
+        - feature
+        - enhancement
+        - feat
+    - title: "🐛 问题修复 / Bug Fixes"
+      labels:
+        - bug
+        - fix
+    - title: "⚙️ CI 与构建 / CI & Build"
+      labels:
+        - ci
+        - build
+        - chore
+    - title: "📚 文档 / Documentation"
+      labels:
+        - documentation
+        - docs
+    - title: "📦 其他变更 / Other Changes"
+      labels:
+        - "*"

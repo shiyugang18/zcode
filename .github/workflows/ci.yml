@@ -6,7 +6,7 @@ on:
   pull_request:
   workflow_dispatch:
 
-# 连续推送时只跑最新的一次，macOS runner 排队本来就慢
+# 连续推送时只跑最新一次，节省 macOS runner 排队时间
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -14,187 +14,132 @@ concurrency:
 permissions:
   contents: read
 
-# 用 Intel 版 macOS runner：arm64 那一档（macos-15 / macos-latest）容量紧张时，
-# 任务会排队 15 分钟后被平台直接取消（"not acquired by Runner"）。产物与构建机的 CPU 无关。
+# 使用 Intel 版 macOS runner：arm64 runner（macos-15 / macos-latest）容量紧张时容易排队超时。
+# 产物架构由 xcodebuild destination 决定（真机为 arm64），与构建机 CPU 无关。
 jobs:
-  core-tests:
-    name: ZCodeRemoteCore Unit Tests
+  build-and-test:
+    name: Test & Build (iOS)
     runs-on: macos-15-intel
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
 
-      - name: Run core package tests
+      - name: Prepare log and output directories
+        run: mkdir -p "$RUNNER_TEMP/ci-logs" dist
+
+      - name: Run ZCodeRemoteCore unit tests
         run: |
           set -o pipefail
-          swift test --package-path Packages/ZCodeRemoteCore 2>&1 | tee /tmp/swift-test.log
+          swift test --package-path Packages/ZCodeRemoteCore \
+            2>&1 | tee "$RUNNER_TEMP/ci-logs/swift-test.log"
 
-      - name: 失败摘要
-        if: failure()
-        run: |
-          echo "======== ERROR SUMMARY ========"
-          grep -nE "error:|failed|Failing tests|XCTAssert" /tmp/swift-test.log | head -n 80 || true
-
-      # ::error:: 会变成 check-run annotations，不翻完整日志也能直接看到
-      - name: 错误注入 annotations
-        if: failure()
-        run: |
-          grep -E "error:" /tmp/swift-test.log | sort -u | head -n 20 | while IFS= read -r line; do
-            echo "::error::${line:0:800}"
-          done
-          exit 0
-
-  ios-build:
-    name: Xcode Build (iOS)
-    runs-on: macos-15-intel
-    needs: core-tests
-    steps:
-      - uses: actions/checkout@v5
-
-      # 直接用官方 release 里的可执行文件（arm64 + x86_64 通用）：Intel runner 上 Homebrew 已不再提供
-      # 预编译包，brew install 要从源码编译，一次七八分钟
-      - name: Install xcodegen
-        run: |
-          set -euo pipefail
-          version=2.49.1
-          zip_dir="$RUNNER_TEMP/xcodegen-zip"
-          tool_dir="$RUNNER_TEMP/xcodegen"
-          mkdir -p "$zip_dir" "$tool_dir"
-          curl -fsSL "https://github.com/yonaskolb/XcodeGen/releases/download/$version/xcodegen.zip" -o "$zip_dir/xcodegen.zip"
-          unzip -q "$zip_dir/xcodegen.zip" -d "$tool_dir"
-          "$tool_dir/xcodegen/bin/xcodegen" --version
-          echo "$tool_dir/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Setup XcodeGen
+        uses: ./.github/actions/setup-xcodegen
 
       - name: Generate Xcode project
         run: xcodegen generate
 
-      # job 日志匿名读不到，环境信息写成 notice 标注，方便在仓库外定位“是环境问题还是代码问题”
-      - name: 环境信息（写入 annotations）
+      - name: Build for iOS Simulator (Debug)
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project ZCodeMobileApp.xcodeproj \
+            -scheme ZCodeMobileApp \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee "$RUNNER_TEMP/ci-logs/xcodebuild-sim.log" | tail -n 50
+
+      - name: Build for iOS Device (Release, unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project ZCodeMobileApp.xcodeproj \
+            -scheme ZCodeMobileApp \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            CODE_SIGNING_ALLOWED=NO \
+            DEBUG_INFORMATION_FORMAT=dwarf-with-dsym \
+            2>&1 | tee "$RUNNER_TEMP/ci-logs/xcodebuild-device.log" | tail -n 50
+
+      - name: Package & verify unsigned IPA and Simulator bundle
+        run: |
+          set -euo pipefail
+          DEVICE_APP="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/ZCodeMobileApp.app"
+          SIM_APP="$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/ZCodeMobileApp.app"
+
+          bash Scripts/package-ipa.sh "$DEVICE_APP" "dist/ZCodeMobileApp-unsigned.ipa"
+
+          if [ -d "$SIM_APP" ]; then
+            ditto -c -k --sequesterRsrc --keepParent "$SIM_APP" "dist/ZCodeMobileApp-iOS-Simulator.app.zip"
+          fi
+
+          (
+            cd dist
+            shasum -a 256 ZCodeMobileApp-unsigned.ipa ZCodeMobileApp-iOS-Simulator.app.zip > SHA256SUMS.txt
+          )
+          cat dist/SHA256SUMS.txt
+
+      - name: Write build summary
+        if: success()
         run: |
           {
-            xcodebuild -version
-            echo "xcode-select: $(xcode-select -p)"
-            echo "iOS Simulator SDK: $(xcrun --sdk iphonesimulator --show-sdk-version)"
-            echo "iOS SDK: $(xcrun --sdk iphoneos --show-sdk-version)"
-            swift --version | head -n 1
-          } | while IFS= read -r line; do
-            echo "::notice::${line:0:300}"
-          done
-
-      # 实际生效的构建设置（比在日志里翻更可靠）
-      - name: 构建设置（写入 annotations）
-        run: |
-          xcodebuild -showBuildSettings \
-            -project ZCodeMobileApp.xcodeproj \
-            -scheme ZCodeMobileApp \
-            -destination 'generic/platform=iOS Simulator' \
-            | grep -E "^[[:space:]]+(IPHONEOS_DEPLOYMENT_TARGET|SDKROOT|ARCHS|ONLY_ACTIVE_ARCH|SWIFT_VERSION|SWIFT_ENABLE_EXPLICIT_MODULES|SWIFT_STRICT_CONCURRENCY|CLANG_ENABLE_MODULES|DEVELOPMENT_TEAM) " \
-            | while IFS= read -r line; do
-              echo "::notice::${line:0:300}"
+            echo "## iOS CI Build Summary"
+            echo ""
+            echo "- **Xcode**: $(xcodebuild -version | tr '\n' ' ')"
+            echo "- **iOS SDK**: $(xcrun --sdk iphoneos --show-sdk-version)"
+            echo "- **Build Number**: \`${{ github.run_number }}\`"
+            echo ""
+            echo "### Artifacts"
+            echo "| File | Size | SHA-256 |"
+            echo "| --- | --- | --- |"
+            for f in dist/ZCodeMobileApp-unsigned.ipa dist/ZCodeMobileApp-iOS-Simulator.app.zip; do
+              [ -f "$f" ] || continue
+              name="$(basename "$f")"
+              size="$(du -h "$f" | awk '{print $1}')"
+              sha="$(shasum -a 256 "$f" | awk '{print $1}')"
+              echo "| \`$name\` | $size | \`$sha\` |"
             done
+          } >> "$GITHUB_STEP_SUMMARY"
 
-      # DerivedData 放在 runner 的临时目录里，每次都是全新的，构建之间互不影响
-      - name: Build for iOS Simulator
-        run: |
-          set -o pipefail
-          DERIVED="$RUNNER_TEMP/DerivedData"
-          xcodebuild build \
-            -project ZCodeMobileApp.xcodeproj \
-            -scheme ZCodeMobileApp \
-            -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath "$DERIVED" \
-            CODE_SIGNING_ALLOWED=NO \
-            -IDEBuildingContinueBuildingAfterErrors=YES \
-            2>&1 | tee /tmp/xcodebuild-sim.log | tail -n 40
-
-      - name: Build for iOS device (unsigned)
-        run: |
-          set -o pipefail
-          DERIVED="$RUNNER_TEMP/DerivedData"
-          xcodebuild build \
-            -project ZCodeMobileApp.xcodeproj \
-            -scheme ZCodeMobileApp \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath "$DERIVED" \
-            CODE_SIGNING_ALLOWED=NO \
-            -IDEBuildingContinueBuildingAfterErrors=YES \
-            2>&1 | tee /tmp/xcodebuild-device.log | tail -n 40
-
-      - name: 失败摘要
+      - name: Error summary & annotations
         if: failure()
         run: |
-          echo "======== ERROR SUMMARY ========"
-          grep -nE " error:" /tmp/xcodebuild-*.log | head -n 80 || true
-
-      - name: 错误注入 annotations
-        if: failure()
-        run: |
-          for f in /tmp/xcodebuild-sim.log /tmp/xcodebuild-device.log; do
+          for f in "$RUNNER_TEMP/ci-logs"/*.log; do
             [ -f "$f" ] || continue
-            grep -E " error:" "$f" | sort -u | head -n 20 | while IFS= read -r line; do
+            echo "======== $(basename "$f") ERRORS ========"
+            grep -nE "error:|failed|Failing tests|XCTAssert" "$f" | head -n 60 || true
+            grep -E "error:" "$f" | sort -u | head -n 20 | while IFS= read -r line; do
               echo "::error::${line:0:800}"
             done
           done
-          exit 0
 
-      # 每个 error 的前后几行、出错文件用的 target / SDK、完整的那条编译命令。
-      # 每个步骤最多 10 条 notice，每条 notice 最多 4096 字符：所以把内容拼成几段长的，超长的行（编译命令）拆开续上
-      - name: 错误上下文（写入 annotations）
+      - name: Upload failure logs
         if: failure()
-        run: |
-          for f in /tmp/xcodebuild-sim.log /tmp/xcodebuild-device.log; do
-            [ -f "$f" ] || continue
-            {
-              echo "== unique errors =="
-              grep -E " error:" "$f" | sort -u | head -n 40 | cut -c1-300
-              echo "== flags used to compile the failing files =="
-              for base in $(grep -oE "/[A-Za-z0-9_.-]+\.swift:[0-9]+:[0-9]+: error:" "$f" | sed -E 's#^/##; s#:[0-9]+:[0-9]+: error:$##' | sort -u); do
-                echo "-- $base"
-                grep -F -- "$base" "$f" | grep -oE -- "-target [^ ]+|-sdk [^ ]+|-swift-version [^ ]+|-Xfrontend [^ ]+( [^ ]+)?|-D [A-Za-z_]+" | sort | uniq -c
-              done
-              echo "== first failing compiler command =="
-              grep -A1 -E "^Failed frontend command:" "$f" | grep -v -E "^Failed frontend command:|^--$" | head -n 1
-              echo "== context (long lines cut) =="
-              grep -n -B 8 -A 6 -E " error:" "$f" | cut -c1-400 | head -n 150
-            } | awk -v name="$(basename "$f")" '
-              function flush() { if (buf != "") { print "::notice::" name " | " buf; buf = "" } }
-              {
-                line = $0
-                gsub(/%/, "%25", line)
-                gsub(/\r/, "", line)
-                while (length(line) > 2800) {
-                  flush()
-                  print "::notice::" name " | " substr(line, 1, 2800) " …(续)"
-                  line = substr(line, 2801)
-                }
-                if (length(buf) + length(line) + 3 > 3300) flush()
-                buf = (buf == "" ? line : buf " || " line)
-              }
-              END { flush() }'
-          done
-          exit 0
-
-      # 未签名真机包：Sideloadly / AltStore / 爱思助手 等工具可直接重签安装
-      - name: 打包真机 unsigned IPA
-        run: |
-          DERIVED="$RUNNER_TEMP/DerivedData"
-          APP="$DERIVED/Build/Products/Debug-iphoneos/ZCodeMobileApp.app"
-          echo "找到 APP: $APP"
-          [ -d "$APP" ] || { echo "未找到 iphoneos ZCodeMobileApp.app"; find "$DERIVED/Build/Products" -maxdepth 2 || true; exit 1; }
-          mkdir -p ipa-tmp/Payload
-          cp -R "$APP" ipa-tmp/Payload/
-          cd ipa-tmp && zip -qry ../ZCodeMobileApp-unsigned.ipa Payload && cd ..
-          ls -lh ZCodeMobileApp-unsigned.ipa
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-failure-logs
+          path: ${{ runner.temp }}/ci-logs/
+          retention-days: 7
+          if-no-files-found: ignore
 
       - name: Upload device IPA artifact
         uses: actions/upload-artifact@v7
         with:
           name: ZCodeMobileApp-device-ipa
-          path: ZCodeMobileApp-unsigned.ipa
+          path: |
+            dist/ZCodeMobileApp-unsigned.ipa
+            dist/SHA256SUMS.txt
+          retention-days: 14
           if-no-files-found: error
 
       - name: Upload simulator app artifact
         uses: actions/upload-artifact@v7
         with:
           name: ZCodeMobileApp-simulator-build
-          path: ${{ runner.temp }}/DerivedData/Build/Products/Debug-iphonesimulator/ZCodeMobileApp.app
+          path: dist/ZCodeMobileApp-iOS-Simulator.app.zip
+          retention-days: 14
           if-no-files-found: warn
