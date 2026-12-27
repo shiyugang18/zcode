@@ -11,8 +11,8 @@
   <img src="https://img.shields.io/badge/Platform-iOS%2016.0%2B-0A84FF?style=flat-square&logo=apple&logoColor=white" alt="iOS 16.0+" />
   <img src="https://img.shields.io/badge/Swift-5%20%7C%20SwiftUI-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift 5 | SwiftUI" />
   <img src="https://img.shields.io/badge/Device-iPhone%20%26%20iPad-34C759?style=flat-square" alt="iPhone & iPad" />
-  <a href="https://github.com/shiyugang18/ZCodeMobileApp/actions/workflows/ci.yml">
-    <img src="https://github.com/shiyugang18/ZCodeMobileApp/actions/workflows/ci.yml/badge.svg" alt="iOS CI" />
+  <a href="https://github.com/shiyugang18/zcode/actions/workflows/ci.yml">
+    <img src="https://github.com/shiyugang18/zcode/actions/workflows/ci.yml/badge.svg" alt="iOS CI" />
   </a>
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="MIT License" />
